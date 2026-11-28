@@ -58,6 +58,21 @@ e2e:
     cd e2e
     AUTH_REGISTRY="$registry" AUTH_VERSION="$version" bash validate.sh
 
+# CI exports AUTH_REGISTRY and AUTH_VERSION for images it built; with AUTH_VERSION unset, build both images locally as `just e2e` does.
+# the CI e2e-upgrade job (needs full git history with tags): install the newest earlier release, seed state, swap in this tree's example, check it survives.
+e2e-upgrade:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "${AUTH_VERSION:-}" ]; then
+      registry=localhost/othala
+      version=local
+      podman build -t "$registry:$version" -f portal/Containerfile .
+      podman build -t "$registry/e2e-tester:$version" -f e2e/Containerfile e2e
+      export AUTH_REGISTRY="$registry" AUTH_VERSION="$version"
+    fi
+    cd e2e
+    bash upgrade.sh
+
 # one-shot custom-format pg_dump of the kratos and hydra databases into <dir>, from a running deploy/example stack
 backup dir compose="deploy/example/compose.yml":
     #!/usr/bin/env bash
