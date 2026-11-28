@@ -48,11 +48,11 @@ const sections = at < 0 ? [] : body.slice(at).split(/(?=<h2 )/).map(s => {
           <h1 class="page-title" set:html={h1} />
         </header>
         <div class="prose">
-          {intro.trim() && <div class="cols"><Fragment set:html={intro} /></div>}
+          {intro.trim() && <div><Fragment set:html={intro} /></div>}
           {sections.map(s => (
             <section class="proc">
               <Fragment set:html={s.head} />
-              <div class="proc-body cols"><Fragment set:html={s.body} /></div>
+              <div class="proc-body"><Fragment set:html={s.body} /></div>
             </section>
           ))}
         </div>
