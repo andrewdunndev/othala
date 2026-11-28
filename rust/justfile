@@ -7,9 +7,9 @@ default:
     @just --list
 
 # the pre-merge set, and the only list of it: CI's jobs call these recipes and re-type nothing
-gate: gate-rust claims vectors
+gate: gate-rust claims vectors interop-jose
 
-# the gates that run on CI's ci-rust image, which has no node or python3; claims and vectors run on theirs
+# the gates that run on CI's ci-rust image, which has no node or python3; claims, vectors and interop-jose run on theirs
 gate-rust: (tool-pins "jq") lock queue fmt lint canary twins test doc wasm thumb msrv deny deps api
 
 # the pinned nightly, which CI installs in .rust's before_script
@@ -90,6 +90,18 @@ spec-extract dir:
         diff -u "$f" "$t/$n.json" > /dev/null || { echo "spec-extract: $f differs from a fresh extraction of $d/$n.txt (its sha256 or its sentences)"; exit 1; }
     done
     echo "spec-extract: $(ls spec/rfc*.json | wc -l) files equal a fresh extraction"
+
+# black-box interop with Node's crypto, both directions: every token jose issues (RS256, PS256, ES256, ES384, EdDSA, HS256) verifies in node:crypto, every token Node issues verifies in jose, a token with one signature character changed is refused on each side (jose: BadSignature) and a wrong kid finds no key in Node; any mismatch is a non-zero exit. INTEROP_NODE names another Node half, so a seeded fault in a copy of it is provable
+interop-jose: (tool-pins)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v node > /dev/null || { echo 'interop-jose: node is not on PATH; mise.toml pins it, so run under `mise x --`'; exit 1; }
+    d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+    keys=jose/interop/keys.json; node_half="${INTEROP_NODE:-jose/interop/node.mjs}"
+    cargo run -q -p jose --example interop --features rsa-sign -- issue > "$d/jose.json"
+    node "$node_half" verify "$keys" < "$d/jose.json" 2>&1
+    node "$node_half" issue "$keys" > "$d/node.json"
+    cargo run -q -p jose --example interop --features rsa-sign -- verify < "$d/node.json"
 
 # the vector oracle's gate, offline: every derive script reproduces its committed files, SOURCES.toml's hashes and counts match, every WebAuthn step or section a vector cites exists and each quoted passage is in its step, and webauthn-ext passes (rust/vectors/justfile check)
 vectors:
