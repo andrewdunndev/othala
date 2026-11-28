@@ -221,19 +221,22 @@ fn crv_x_and_y_are_each_required() {
 fn coordinates_are_exactly_32_octets() {
     use p256::elliptic_curve::sec1::ToSec1Point;
     // the first multiple of the base point whose x begins with a zero octet: a valid key whose coordinate loses an octet if the zero is dropped
-    let (x, y) = (1u16..4096)
-        .find_map(|k| {
-            let mut scalar = [0u8; 32];
-            scalar[30..].copy_from_slice(&k.to_be_bytes());
-            let sec1 = p256::SecretKey::from_slice(&scalar)
-                .ok()?
-                .public_key()
-                .to_sec1_point(false);
-            let x: [u8; 32] = sec1.x()?.as_slice().try_into().ok()?;
-            let y: [u8; 32] = sec1.y()?.as_slice().try_into().ok()?;
-            (x[0] == 0).then_some((x, y))
-        })
-        .expect("a point with a leading zero octet in x is among the first 4095 multiples");
+    let found = (1u16..4096).find_map(|k| {
+        let mut scalar = [0u8; 32];
+        scalar[30..].copy_from_slice(&k.to_be_bytes());
+        let sec1 = p256::SecretKey::from_slice(&scalar)
+            .ok()?
+            .public_key()
+            .to_sec1_point(false);
+        let x: [u8; 32] = sec1.x()?.as_slice().try_into().ok()?;
+        let y: [u8; 32] = sec1.y()?.as_slice().try_into().ok()?;
+        (x[0] == 0).then_some((x, y))
+    });
+    assert!(
+        found.is_some(),
+        "a point with a leading zero octet in x is among the first 4095 multiples"
+    );
+    let (x, y) = found.unwrap_or_default();
     let full = |x: &'static [u8], y: &'static [u8]| {
         parse(with(
             with(es256(), Value::Negative(1), Value::Bytes(x)),
