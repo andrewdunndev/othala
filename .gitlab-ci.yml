@@ -131,7 +131,9 @@ include:
   - if: '$CI_PIPELINE_SOURCE == "schedule"'
     variables:
       VERSION: $CI_COMMIT_SHORT_SHA
-  - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_E2E == "1"'
+  - if: '$RUN_E2E != "1"'
+    when: never
+  - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
     variables:
       VERSION: $CI_COMMIT_SHORT_SHA
 
@@ -163,7 +165,9 @@ e2e-upgrade:
       variables:
         AUTH_VERSION: "$CI_COMMIT_TAG"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_E2E == "1"'
+    - if: '$RUN_E2E != "1"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
   script:
     - cd e2e
     - bash upgrade.sh
@@ -383,4 +387,6 @@ e2e:
       variables:
         AUTH_VERSION: "$CI_COMMIT_TAG"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_E2E == "1"'
+    - if: '$RUN_E2E != "1"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
