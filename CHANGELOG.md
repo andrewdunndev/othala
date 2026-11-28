@@ -8,9 +8,9 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
-### Config changes
+### Changed
 
-- The example deployment's database image moves from Postgres 18 to 19. A new Postgres major refuses to start on the old one's data directory, so an existing deployment upgrades with `just pg-major-upgrade <dir>` after pinning the new image (see DEPLOY.md, Upgrading): it dumps both databases, sets the old data directory aside as `docker.pre-upgrade` (kept for rollback), restores into the new major and checks every table's row count. `just restore <dir>` restores a pair of dumps on its own. The upgrade job in CI runs this path.
+- The example deployment's database image moves from Postgres 18 to 19. A new Postgres major refuses to start on the old one's data directory, so an existing deployment upgrades with `just pg-major-upgrade <dir>` after pinning the new image (see DEPLOY.md, Upgrading): it dumps both databases, sets the old data directory aside as `docker.pre-upgrade` (kept for rollback), restores into the new major and checks every table's row count. The script is `deploy/example/pg-major-upgrade.sh`, usable without `just`. The upgrade job in CI proves this path whenever the previous release is on an older Postgres major.
 
 ## [0.20.2] - 2026-11-27
 

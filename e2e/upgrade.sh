@@ -53,16 +53,15 @@ gen_secrets "$CUR" | while IFS= read -r l; do grep -q "^${l%%=*}=" secrets.env |
 load_env
 export AUTH_VERSION="$CUR"
 # A new postgres major cannot start on the old one's data directory: DEPLOY.md's `just pg-major-upgrade` moves the
-# data, restores a dump and restarts the stack, so CI runs that recipe. Same major: the plain recreate.
+# data, restores a dump and restarts the stack (`just pg-major-upgrade` wraps the same script), so CI runs it. Same major: the plain recreate.
 pg_major() { sed -n 's#.*library/postgres:\([0-9][0-9]*\).*#\1#p' "$1" | head -1; }
 OLD_PG=$(git show "$PREV:deploy/example/compose.yml" | pg_major /dev/stdin)
 NEW_PG=$(pg_major compose.yml)
 [[ -n "$OLD_PG" && -n "$NEW_PG" ]] || { echo "  ✗ postgres major not found in a compose.yml"; exit 1; }
 if [[ "$OLD_PG" != "$NEW_PG" ]]; then
-    echo "  postgres $OLD_PG -> $NEW_PG: just pg-major-upgrade"
-    command -v just >/dev/null || { echo "  ✗ just is not installed"; exit 1; }
+    echo "  postgres $OLD_PG -> $NEW_PG: pg-major-upgrade.sh"
     rm -rf pg-upgrade
-    just --justfile ../justfile --working-directory "$PWD" pg-major-upgrade "$PWD/pg-upgrade" "$COMPOSE_FILE" || { echo "  ✗ pg-major-upgrade failed"; RC=1; }
+    bash ../deploy/example/pg-major-upgrade.sh upgrade "$PWD/pg-upgrade" "$COMPOSE_FILE" || { echo "  ✗ pg-major-upgrade failed"; RC=1; }
 else
     timeout 300 docker compose up -d --force-recreate render kratos hydra othala caddy || { echo "  ✗ recreate failed"; RC=1; }
 fi
@@ -75,10 +74,10 @@ check "consent session survives" "$(probe "fetch('http://${HYDRA_ADMIN_BIND_HOST
 check "issuer unchanged" "$(probe "fetch('http://hydra:4444/.well-known/openid-configuration').then(async r=>{process.stdout.write((await r.json()).issuer);process.exit(0)}).catch(()=>process.exit(1))")" "${OTHALA_PUBLIC_URL}/"
 
 if [[ "$OLD_PG" != "$NEW_PG" ]]; then
-    VNUM=$(docker compose exec -T postgres psql -U postgres -Atc 'show server_version_num' | tr -d '\r')
+    VNUM=$(docker compose exec -T postgres psql -U postgres -Atc 'show server_version_num' | _strip_ansi | tr -d '\r')
     check "server is postgres $NEW_PG" "${VNUM:0:${#NEW_PG}}" "$NEW_PG"
     for t in "kratos identities" "hydra hydra_client" "hydra hydra_oauth2_flow" "hydra hydra_oauth2_authentication_session"; do
-        B=$(grep -x "$t [0-9]*" pg-upgrade/counts.before); A=$(grep -x "$t [0-9]*" pg-upgrade/counts.after)
+        B=$(_strip_ansi < pg-upgrade/counts.before | tr -d '\r' | grep -x "$t [0-9]*"); A=$(_strip_ansi < pg-upgrade/counts.after | tr -d '\r' | grep -x "$t [0-9]*")
         [[ "${B##* }" =~ ^[1-9] ]] || { echo "  ✗ no rows seeded in $t"; RC=1; }
         check "rows kept: $t" "$A" "$B"
     done

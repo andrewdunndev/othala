@@ -128,76 +128,23 @@ e2e:
     cd e2e
     AUTH_REGISTRY="$registry" AUTH_VERSION="$version" bash validate.sh
 
-# one-shot custom-format pg_dump of the kratos and hydra databases into <dir>, from a running deploy/example stack.
-# compose is a COMPOSE_FILE-style list (colon-separated) so an override file can ride along.
+# the example stack's database tooling is deploy/example/pg-major-upgrade.sh; these wrap it. compose is a COMPOSE_FILE-style
+# colon-separated list, so an override file can ride along.
+# one-shot custom-format pg_dump of the kratos and hydra databases into <dir>, from a running stack
 backup dir compose="deploy/example/compose.yml":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    umask 077
-    export COMPOSE_FILE="{{ compose }}"
-    mkdir -p "{{ dir }}"
-    for db in kratos hydra; do
-      docker compose exec -T postgres pg_dump --username postgres --format custom --dbname "$db" > "{{ dir }}/$db.dump.partial"
-    done
-    for db in kratos hydra; do mv "{{ dir }}/$db.dump.partial" "{{ dir }}/$db.dump"; done
+    bash deploy/example/pg-major-upgrade.sh backup "{{ dir }}" "{{ compose }}"
 
-# restore <dir>'s kratos.dump and hydra.dump into the running postgres. --clean --if-exists replaces what is there, so it
-# works on the empty databases postgres-init.sh made (roles, owners and uuid-ossp already exist; pg_dump carries no roles)
-# and on a populated one; --single-transaction leaves a database untouched when its restore fails. Owners are kept (no
-# --no-owner): the kratos and hydra roles own their tables and must still after the restore.
+# restore <dir>'s kratos.dump and hydra.dump into the running postgres (flags: see the script's header)
 restore dir compose="deploy/example/compose.yml":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export COMPOSE_FILE="{{ compose }}"
-    for db in kratos hydra; do
-      docker compose exec -T postgres pg_restore --username postgres --dbname "$db" --clean --if-exists --single-transaction --exit-on-error < "{{ dir }}/$db.dump"
-    done
+    bash deploy/example/pg-major-upgrade.sh restore "{{ dir }}" "{{ compose }}"
 
 # exact row count of every table in the kratos and hydra databases, one "<db> <table> <rows>" line each
 pg-counts compose="deploy/example/compose.yml":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export COMPOSE_FILE="{{ compose }}"
-    for db in kratos hydra; do
-      docker compose exec -T postgres psql --username postgres --dbname "$db" -Atq -F ' ' -c "select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1" | sed "s/^/$db /"
-    done
+    bash deploy/example/pg-major-upgrade.sh counts "{{ compose }}"
 
-# move a deploy/example stack to the postgres major its compose.yml now pins (edit the image line first): dump with the
-# writers stopped, set the old major's data dir aside as <major>/docker.pre-upgrade (never deleted: rollback), start the new
-# major so postgres-init.sh recreates roles and databases, restore, start the stack, and fail unless every row count
-# matches. <dir> keeps the dumps and the counts.before / counts.after files.
+# move the stack to the postgres major its compose.yml now pins (edit the image line first); old data dir kept as docker.pre-upgrade
 pg-major-upgrade dir compose="deploy/example/compose.yml":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export COMPOSE_FILE="{{ compose }}"
-    j() { "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory "$PWD" "$@"; }
-    docker compose stop othala kratos hydra render
-    j backup "{{ dir }}" "{{ compose }}"
-    j pg-counts "{{ compose }}" > "{{ dir }}/counts.before"
-    docker compose rm -sf postgres
-    # The new image mounts the same volume; busybox sh renames every other major's docker dir.
-    docker compose run --rm --no-deps -T --entrypoint sh postgres -c '
-      set -eu
-      new=$(postgres --version | sed "s/[^0-9]*\([0-9][0-9]*\).*/\1/")
-      for d in /var/lib/postgresql/*/docker; do
-        [ -d "$d" ] || continue
-        m=${d#/var/lib/postgresql/}; m=${m%/docker}
-        [ "$m" != "$new" ] || continue
-        [ ! -e "$d.pre-upgrade" ] || { echo "$d.pre-upgrade exists" >&2; exit 1; }
-        mv "$d" "$d.pre-upgrade" && echo "kept $d.pre-upgrade"
-      done'
-    docker compose up -d postgres
-    # Init runs a socket-only server first; TCP answers only once the real one is up.
-    for _ in $(seq 60); do
-      docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -q && break
-      sleep 2
-    done
-    docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -q
-    j restore "{{ dir }}" "{{ compose }}"
-    j pg-counts "{{ compose }}" > "{{ dir }}/counts.after"
-    diff "{{ dir }}/counts.before" "{{ dir }}/counts.after" || { echo "row counts differ after restore" >&2; exit 1; }
-    docker compose up -d --force-recreate render kratos hydra othala caddy
-    cat "{{ dir }}/counts.after"
+    bash deploy/example/pg-major-upgrade.sh upgrade "{{ dir }}" "{{ compose }}"
 
 # favicon rasters from portal/public/favicon.svg (the repo-root favicon.svg): ico 16/32/48, touch icon 180 on white, manifest 192/512
 icons:
