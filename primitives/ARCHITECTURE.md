@@ -273,7 +273,7 @@ Each function lands with the item whose row it turns green.
 - W-S6: try every anchor whose subject matches.
 - W-S7 and W-S8 as stated.
 
-**R-i** The score runs jose rows with every feature on, plus one run with every feature off (rows that must refuse with features off).
+**R-i** jose's tests run with every feature on (`just test`), plus one run with every feature off (rows that must refuse with features off), the baseline of `just mutants-off`.
 
 The rulings R-j to R-o were added on 2026-11-26. Where a ruling differs from sections 2 to 5, the ruling supersedes the section (R-f, R-g and R-m are known cases).
 

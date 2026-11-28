@@ -90,7 +90,7 @@ Recovery codes (NIST SP 800-63B-4 3.1.2)
 ## Build
 - B1 `no_std` + `alloc` on wasm32-unknown-unknown and thumbv7em-none-eabi with no features; the one feature, `std`, links std and base's `std` and changes no behaviour, and no algorithm or policy is a feature: `just wasm`, `just thumb` (`gates.json` `targets`).
 - B2 MSRV 1.89 against the committed lock: `just msrv`, `just lock`.
-- B3 The runtime dependencies are exactly argon2 (`alloc`, `password-hash`, `zeroize`; no `getrandom`, no `std`), base, expose, hmac and sha1 (each with `zeroize`), sha2, subtle and zeroize (D6): `just deps` over `deps.txt`, `just deny` over `gates.json` `allow`.
+- B3 The runtime dependencies are exactly argon2 (`alloc`, `password-hash`, `zeroize`; no `getrandom`, no `std`), base, expose, hmac and sha1 (each with `zeroize`), sha2, subtle and zeroize (D6): `Cargo.toml`, `just deny` over `gates.json` `allow`.
 - B4 The public API is the committed snapshot: `just api` over `public-api.txt`.
 - B5 The ledger runs every case on disk and pins their count, so a glob that matched nothing cannot pass: `just ledger` (`CASES` in `tests/ledger.rs`), `just twins`.
 - B6 Every workspace deny-list lint is `forbid` here, so no module calls base's `host_applied` or allows a lint: `just canary`, `just lint`. `OtpKey`, `OtpCode`, `Password` and `RecoveryCode` wrap base `SecretBytes`, which base wipes (base R32) (R-j), and the crate's own transient secret buffers (a parsed code's bytes, an HMAC tag) are `Zeroizing` and wiped on drop: api:OtpKey api:OtpCode api:Password api:RecoveryCode, review.

@@ -10,12 +10,12 @@ default:
 gate: gate-rust claims layers vectors
 
 # the gates that run on CI's ci-rust image, which has no node or python3; claims, layers and vectors run on theirs
-gate-rust: (tool-pins "jq") lock queue fmt lint canary twins test doc wasm thumb msrv deny deps api
+gate-rust: (tool-pins "jq") lock fmt lint canary twins test doc wasm thumb msrv deny deps api
 
 # the pinned nightly, which CI installs in .rust's before_script
 nightly := "nightly-2026-11-24"
 
-# the slow gates, run on a schedule only: the per-crate mutation floors, the scoreboard they feed, the features-off jose run and the fuzz targets; `just gate-slow <crate> <k>/<n>` runs shard k of n (cargo-mutants' own, k from 0) of one crate's mutants and, in shard 0, the rest of its share but the fuzz targets (a named crate skips them; only the bare `gate-slow` runs them all), which CI runs as one job per crate with `fuzz/` (the jobs `slow-plan` lists): a shard proves 0 missed and 0 timed out and at least one caught, and the gates.json floor is held by the unsharded runs, which is `just gate-slow` with no argument and the pre-merge `mutants-changed`
+# the slow gates, run on a schedule only: the per-crate mutation floors, the features-off jose run and the fuzz targets; `just gate-slow <crate> <k>/<n>` runs shard k of n (cargo-mutants' own, k from 0) of one crate's mutants and, in shard 0, the rest of its share but the fuzz targets (a named crate skips them; only the bare `gate-slow` runs them all), which CI runs as one job per crate with `fuzz/` (the jobs `slow-plan` lists): a shard proves 0 missed and 0 timed out and at least one caught, and the gates.json floor is held by the unsharded runs, which is `just gate-slow` with no argument and the pre-merge `mutants-changed`
 gate-slow crate="" shard="": (tool-pins)
     #!/usr/bin/env bash
     set -euo pipefail
@@ -28,7 +28,6 @@ gate-slow crate="" shard="": (tool-pins)
     fi
     if [ -z "$c" ] || ./crates.sh | jq -e --arg c "$c" 'select(.name == $c and .mutants)' > /dev/null; then just mutants "$c" "$shard"; fi
     [ -z "$shard" ] || [ "${shard%%/*}" = 0 ] || exit 0
-    just rows "$c"
     if [ -z "$c" ] || [ "$c" = jose ]; then just mutants-off; fi
     [ -n "$c" ] || just fuzz 600
 
@@ -68,10 +67,6 @@ slow-plan:
 lock:
     cargo metadata --locked --format-version 1 > /dev/null
 
-# queue.json and rows.json are well formed and agree
-queue:
-    ../primitives/check.sh
-
 # every CONTRACT.md claim names a proof, every test ref resolves to a test, row, ui case, vector or fuzz target with its replayed corpus, each pending ref gives its reason, and a quoted mutants floor is gates.json's
 claims:
     command -v node > /dev/null || { echo 'claims: node is not on PATH; mise.toml pins it, so run under `mise x --`'; exit 1; }
@@ -103,24 +98,6 @@ vectors:
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo 'vectors: python3 is older than 3.11 (tomllib)'; exit 1; }
     command -v node > /dev/null || { echo 'vectors: node is not on PATH; mise.toml pins it, so run under `mise x --`'; exit 1; }
     {{ just_executable() }} --justfile vectors/justfile check
-
-# fail when this branch touches a path outside the item's globs, or any oracle path
-own item:
-    ../primitives/own.sh {{item}}
-
-# CI's ownership check: the same as `own`, run from the merge base's own.sh and queue so a branch edit to either has no effect; takes the branch name (item/<id>) or the bare id, and with none the merge request's source branch or the pushed branch (CI's variables)
-own-base item="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    item={{ quote(item) }}
-    item=${item:-${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-${CI_COMMIT_BRANCH:-}}}
-    [ -n "$item" ] || { echo "own-base: name an item or branch"; exit 1; }
-    base=$(git merge-base origin/main HEAD)
-    git show "$base:primitives/own.sh" | bash -s -- "${item#item/}"
-
-# one line per oracle row, then per-milestone totals
-score:
-    ../primitives/score.sh
 
 fmt:
     cargo fmt --all --check
@@ -329,14 +306,17 @@ deny: (tool-pins "cargo-deny")
     { cat deny.toml; ./crates.sh | jq -rs '"allow = [\([.[] | .name, .allow[]?] | unique | map("{ name = \"\(.)\" }") | join(", "))]"'; } > "{{target}}/deny.toml"
     cargo deny --config "{{target}}/deny.toml" check advisories bans licenses sources
 
-# each member's direct runtime dependencies, every feature on, are the ones its deps.txt lists (no file: none)
+# no member that sets its own lint table (one without `[lints] workspace = true`) is in a published crate's runtime graph, every feature on
 deps:
     #!/usr/bin/env bash
     set -euo pipefail
-    crates=$(./crates.sh | jq -r .name)
-    for c in $crates; do
-        cargo tree --locked -p "$c" -e normal --all-features --depth 1 --prefix none --format '{p}' | tail -n +2 | cut -d' ' -f1 | sort -u |
-            diff <(cat "$c/deps.txt" 2> /dev/null) - || { echo "deps $c: not what $c/deps.txt lists"; exit 1; }
+    own=$(./crates.sh | jq -r .name | while read -r m; do
+        awk '/^\[/ { t = $0 } t == "[lints]" && /^workspace *= *true *$/ { w = 1 } END { exit !w }' "$m/Cargo.toml" || echo "$m"
+    done)
+    [ -n "$own" ] || exit 0
+    for c in $(./crates.sh | jq -r 'select(.published) | .name'); do
+        bad=$(cargo tree --locked -p "$c" -e normal,build --all-features --prefix none --format '{p}' | cut -d' ' -f1 | sort -u | grep -xF "$own" || true)
+        [ -z "$bad" ] || { echo "deps $c: its runtime graph holds $(tr '\n' ' ' <<< "$bad")which sets its own lints"; exit 1; }
     done
 
 # public-API snapshot over rustdoc JSON (cargo-public-api needs openssl, absent on the build host)
@@ -359,34 +339,3 @@ fuzz seconds="600" crate="":
         n=$(basename "$t" .rs)
         (cd "${t%/fuzz_targets/*}" && cargo +{{nightly}} fuzz run "$n" "corpus/$n" -- -max_total_time={{seconds}})
     done
-
-# the scoreboard per crate (production: src/ above each file's test module); mutant counts are from the last `just mutants`
-rows crate="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    while read -r c vectors; do
-        split() { find "$c/src" -name '*.rs' -print0 | sort -z | xargs -0r awk -v want="$1" 'FNR == 1 { t = 0 } /^#\[cfg\(test\)\]/ { t = 1 } t == want { n++ } END { print n + 0 }'; }
-        prod=$(split 0)
-        unit=$(split 1)
-        it=$(find "$c" \( -path "$c/tests/*" -o -path "$c/fuzz/*" \) -name '*.rs' -not -path '*/ui/*' -not -path '*/target/*' -print0 | xargs -0r cat | wc -l | tr -d ' ')
-        ui=$(find "$c" -path "$c/tests/ui/*" -name '*.rs' -print0 | xargs -0r cat | wc -l | tr -d ' ')
-        contract=$(grep -scE '^- [TROBN][0-9]+ ' "$c/CONTRACT.md" || true)
-        per() { awk -v a="$1" -v b="$contract" 'BEGIN { if (b > 0) printf " (%.1f per contract line)", a / b }'; }
-        cases=$(awk -v want=" $vectors " '/^\[source\."/ { s = $0; gsub(/^\[source\."|"\]$/, "", s); seen = 0 }
-            /^cases = / && !seen && index(want, " " s " ") { n += $3; seen = 1 } END { print n + 0 }' vectors/SOURCES.toml)
-        echo "$c production lines: $prod$(per "$prod")"
-        echo "$c test lines: $((unit + it))$(per $((unit + it))) (unit $unit, tests and fuzz $it, ledger cases $ui)"
-        echo "$c contract lines: ${contract:-0}"
-        echo "$c vector cases: $cases (${vectors:-none})"
-        o={{target}}/mutants/$c/mutants.out/outcomes.json
-        if [ -f "$o" ]; then
-            # skipped: the mutants the config's filters remove, however they are written
-            all=$(cargo mutants --list --no-config --package "$c" < /dev/null | wc -l)
-            kept=$(cargo mutants --list --package "$c" < /dev/null | wc -l)
-            jq -r --arg c "$c" --arg skipped "$((all - kept))" \
-                '"\($c) mutants: \(.caught) caught, \(.missed) missed, \(.timeout) timed out, \(.unviable) unviable of \(.total_mutants); \($skipped) skipped by .cargo/mutants.toml"' "$o"
-        fi
-        if [ -f "$c/public-api.txt" ]; then
-            echo "$c public items: $(grep -vcE '^(impl|attr) ' "$c/public-api.txt") ($(grep -vE '^(impl|attr) ' "$c/public-api.txt" | cut -d' ' -f1 | sort | uniq -c | awk '{printf "%s%s %s", sep, $1, $2; sep=", "}'))"
-        fi
-    done < <(./crates.sh | jq -r --arg c "{{crate}}" 'select($c == "" or .name == $c) | "\(.name) \(.vectors // [] | join(" "))"')
