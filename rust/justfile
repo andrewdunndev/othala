@@ -6,10 +6,10 @@ target := env("CARGO_TARGET_DIR", "target")
 default:
     @just --list
 
-# the pre-merge set, and the only list of it: CI's jobs call these recipes and re-type nothing
-gate: gate-rust claims layers vectors
+# the pre-merge set, and the only list of it: CI's jobs call these recipes (all but interop-jose, which only the local gate runs) and re-type nothing
+gate: gate-rust claims layers vectors interop-jose
 
-# the gates that run on CI's ci-rust image, which has no node or python3; claims, layers and vectors run on theirs
+# the gates that run on CI's ci-rust image, which has no node or python3; claims, layers and vectors run on theirs; interop-jose needs cargo and node together, which no CI image has, so it runs only in the local gate
 gate-rust: (tool-pins "jq") lock queue fmt lint canary twins test doc wasm thumb msrv deny deps api
 
 # the pinned nightly, which CI installs in .rust's before_script
@@ -96,6 +96,13 @@ spec-extract dir:
         diff -u "$f" "$t/$n.json" > /dev/null || { echo "spec-extract: $f differs from a fresh extraction of $d/$n.txt (its sha256 or its sentences)"; exit 1; }
     done
     echo "spec-extract: $(ls spec/rfc*.json | wc -l) files equal a fresh extraction"
+
+# black-box interop with Node's crypto, both directions (jose CONTRACT R68): every token jose issues (RS256, PS256, ES256, ES384, EdDSA, HS256) verifies in node:crypto, every token Node issues verifies in jose, a token with one signature character changed is refused on each side (jose: BadSignature) and a wrong kid finds no key in Node; the Node half is vectors/node-interop/node.mjs and reads no jose source. INTEROP_NODE names another Node half, so a seeded fault in a copy of it is provable
+interop-jose: (tool-pins)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    command -v node > /dev/null || { echo 'interop-jose: node is not on PATH; mise.toml pins it, so run under `mise x --`'; exit 1; }
+    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" cargo test -q -p jose --features rsa-sign --test row_node_interop -- --ignored
 
 # the vector oracle's gate, offline: every derive script reproduces its committed files, SOURCES.toml's hashes and counts match, every WebAuthn step or section a vector cites exists and each quoted passage is in its step, and webauthn-ext passes (rust/vectors/justfile check)
 vectors:
