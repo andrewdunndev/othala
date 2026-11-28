@@ -34,13 +34,15 @@ check: node-guard
     cd portal && npm run lint:manifests
     node scripts/check-yaml.mjs
 
-# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. `full=1` forces e2e and the rust gates whatever the diff. `mutants=0` skips the mutation tier. Caps default to CARGO_BUILD_JOBS=4 MUTANTS_JOBS=2 RUST_TEST_THREADS=2 and any of them can be set in the environment. Heavy steps stop when ~ has under 80G free, and mutants run one crate at a time under the zone semaphore (flock ~/.cache/othala-mutants.lock), only for crates whose src changed. Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
-preflight full="0" mutants="1":
+# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. Arguments `full=1` forces e2e and the rust gates whatever the diff. `mutants=0` skips the mutation tier. Caps default to CARGO_BUILD_JOBS=4 MUTANTS_JOBS=2 RUST_TEST_THREADS=2 and any of them can be set in the environment. Heavy steps stop when ~ has under 80G free, and mutants run one crate at a time under the zone semaphore (flock ~/.cache/othala-mutants.lock), only for crates whose src changed. Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
+preflight *args:
     #!/usr/bin/env bash
     set -euo pipefail
     export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-2} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2}
-    full={{ full }}
-    mutants={{ mutants }}
+    full=0 mutants=1
+    for a in {{ args }}; do
+        case $a in full=[01]) full=${a#full=} ;; mutants=[01]) mutants=${a#mutants=} ;; *) echo "preflight: unknown argument '$a' (full=0|1, mutants=0|1)"; exit 1 ;; esac
+    done
     [ -z "$(git status --porcelain)" ] || { echo "preflight: the tree is not clean; a PASS names a commit, so commit first"; exit 1; }
     sha=$(git rev-parse HEAD)
     mkdir -p ~/log
