@@ -39,7 +39,7 @@ Checks:
 - T25 `no_std` plus `alloc` for wasm32-unknown-unknown and thumbv7em-none-eabi, with no features and with every feature: gate:wasm, gate:thumb.
 - T26 MSRV 1.89 against the committed lock: gate:msrv.
 - T27 The direct runtime dependencies are `Cargo.toml`'s (`cargo tree -e normal`), serde_json without `arbitrary_precision` or `preserve_order` and the curve crates without `std`; the `Entropy`-to-`rand_core` adapter rsa needs is private to jose: gate:deny.
-- T28 Three features, all off by default: `es512`, `rsa-decrypt`, `rsa-sign`; every other algorithm is always built: `Cargo.toml`, gate:test with every feature, gate:mutants-off with none (R-i).
+- T28 Three features, all off by default: `es512`, `rsa-decrypt`, `rsa-sign`; every other algorithm is always built: `Cargo.toml`, gate:test with every feature, `just mutants-off` with none (R-i).
 - T29 The modules sit in the layers `layers.json` lists and import only from their own layer or below, so no import cycle exists between modules (`alg` does not reach JWE internals, `key` does not reach `jwk`): gate:layers, whose self-test plants each form of bad import (`super::`, `super::super::`, a module-namespace import, an aliased re-export, code after an inner `cfg(test)`, an inline `crate::` path after a URL string, a same-layer cycle, an unplaced module, an unresolved path) in a temporary copy and requires its exact error.
 
 ## Runtime: JWS
