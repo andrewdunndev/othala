@@ -17,7 +17,6 @@ const portal = fileURLToPath(new URL('../', import.meta.url));
 // These tests run the real config CLI in a child process (cold node + tsx transform, ~1-2s idle, many times that on a
 // loaded host), so this file's per-test timeout is raised here, not in the global config.
 vi.setConfig({ testTimeout: 60_000 });
-const TSX_LOADER = join(portal, 'node_modules/tsx/dist/loader.mjs');
 
 const VALUES = {
   OTHALA_PUBLIC_URL: 'https://auth.example.org',
@@ -235,9 +234,10 @@ test('a render empties each tree in place, so a tree can be a mount point', () =
 });
 
 const cli = (args, env) =>
-  spawnSync(process.execPath, ['--import', TSX_LOADER, join(portal, 'src/server/config-cli.ts'), ...args], {
+  spawnSync(process.execPath, ['--import', 'tsx', join(portal, 'src/server/config-cli.ts'), ...args], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, ...env },
     encoding: 'utf8',
+    cwd: portal,
   });
 
 const snapshot = (out) =>
