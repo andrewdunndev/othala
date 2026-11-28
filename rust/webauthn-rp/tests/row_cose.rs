@@ -122,8 +122,7 @@ fn alg_must_fit_the_key_type_and_the_key() {
         assert_eq!(
             parse(with(es256(), Value::Unsigned(ALG), Value::Negative(alg))),
             Err(ErrorKind::Algorithm),
-            "alg {}",
-            -1 - alg as i64
+            "alg -1 - {alg}"
         );
     }
     assert_eq!(
