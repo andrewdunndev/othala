@@ -285,7 +285,7 @@ check-ownership:
   script:
     # `just own-base` runs the base's own.sh and queue, so a branch edit to either has no effect
     - cd rust
-    - just own-base "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-$CI_COMMIT_BRANCH}"
+    - just own-base
 
 # check-rust-scheduled: `just gate-slow` on a schedule only (never push or MR: ~15 runner-hours), as the child pipeline `just slow-plan` writes
 # (one job per crate shard, .gitlab/rust.yml's .slow), so no crate list or shard count lives in this file.

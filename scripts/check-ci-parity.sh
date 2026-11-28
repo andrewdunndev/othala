@@ -1,25 +1,37 @@
 #!/usr/bin/env bash
 # CI parity: gate logic never lives only in CI (CI.md). For every job in .gitlab-ci.yml and
-# its local includes that runs on a merge request or a push:
-#   1. each script, before_script and after_script line is a `just <recipe>` call, or one of the
-#      setup lines allowlisted below; anything else is inline gate logic and fails;
-#   2. each recipe it calls is reachable from `just preflight`, so a passing local run proves it.
-# A job whose rules name only tags, schedules or web/api runs (release, schedule, tag jobs) is
-# exempt from both. CI_FILE overrides the file under test (the seeded proof copies it).
-# The YAML is read line by line (jobs at column 0, keys at 2, list items at 4), which is the
-# shape this repo's CI files keep; a block scalar in a script fails here rather than slipping by.
+# its includes that runs on a merge request or a push:
+#   1. each script, before_script and after_script line (default: applied, !reference and
+#      anchors resolved) is a `just <recipe>` call or one of the setup lines allowlisted below;
+#   2. each recipe it calls is reachable from `just preflight`;
+#   3. it uses only job keys this check understands (no hooks, services, image entrypoint, ...).
+# A job is exempt only when every rule that is not `when: never` names a tag, a schedule or a
+# web/api run; `when: always`, changes-only rules and no rules at all count as merge request or push.
+# The file is read with the `yaml` package (portal/node_modules, lockfile-pinned), not by regex.
+# CI_FILE and CI_ROOT override the file under test and the root its includes resolve against
+# (the seeded proofs copy the file into a scratch root).
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
+root=$(git rev-parse --show-toplevel)
+cd "$root"
 command -v just > /dev/null || { echo "check-ci-parity: just is not on PATH"; exit 1; }
 command -v node > /dev/null || { echo "check-ci-parity: node is not on PATH"; exit 1; }
-just --dump --dump-format json > "${TMPDIR:-/tmp}/parity-root.$$.json"
-just --justfile rust/justfile --dump --dump-format json > "${TMPDIR:-/tmp}/parity-rust.$$.json"
-trap 'rm -f "${TMPDIR:-/tmp}/parity-root.$$.json" "${TMPDIR:-/tmp}/parity-rust.$$.json"' EXIT
-PARITY_ROOT="${TMPDIR:-/tmp}/parity-root.$$.json" PARITY_RUST="${TMPDIR:-/tmp}/parity-rust.$$.json" \
-    exec node - "${CI_FILE:-.gitlab-ci.yml}" <<'JS'
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# the yaml package comes from portal's lockfile; install it the way `just setup` does if it is missing
+[ -d portal/node_modules/yaml ] || npm ci --include=dev --ignore-scripts --prefix portal > "$tmp/npm.log" 2>&1 || { cat "$tmp/npm.log"; exit 1; }
+just --dump --dump-format json > "$tmp/root.json"
+just --justfile rust/justfile --dump --dump-format json > "$tmp/rust.json"
+PARITY_TMP="$tmp" PARITY_REPO="$root" node - "${CI_FILE:-.gitlab-ci.yml}" <<'JS'
 const fs = require('fs');
+const path = require('path');
+const { createRequire } = require('module');
+const repo = process.env.PARITY_REPO;
+const YAML = createRequire(path.join(repo, 'portal/package.json'))('yaml');
 const [file] = process.argv.slice(2);
+const base = process.env.CI_ROOT || repo;
 const errors = [];
+const err = (m) => errors.push(m);
+
 // Setup lines a job may run besides `just`: they prepare the checkout or toolchain and decide nothing.
 const SETUP = [
   /^cd rust$/,                                                              // recipes of the rust workspace run from rust/
@@ -28,51 +40,93 @@ const SETUP = [
   /^rustup toolchain install( [\w.-]+)*( --profile minimal)?$/,             // toolchains the recipes use
   /^cargo install --locked cargo-deny@\$\(just deny-pin\)$/,                // the tool pin lives in the justfile
 ];
-const files = [file];
-const read = (f) => fs.readFileSync(f, 'utf8').split('\n');
-const jobs = {};
-const parse = (f) => {
-  const lines = read(f);
-  let cur = null;
-  for (const raw of lines) {
-    if (/^\s*#/.test(raw) || /^\s*$/.test(raw)) continue;
-    const top = /^([.\w-]+):\s*(.*)$/.exec(raw);
-    if (top) { cur = { name: top[1], lines: [], file: f }; jobs[top[1]] = cur; continue; }
-    if (cur) cur.lines.push(raw);
+// a `just` call: a recipe name, then double-quoted literals (no expansion, command or control characters) or plain words
+const JUST = /^just ([a-z][\w-]*)( "[^"$`;&|]*"| [\w./=-]+)*$/;
+// the only rules that exempt a job from the merge-request and push check
+const EXEMPT_IF = [
+  /^\$CI_COMMIT_TAG( && [^|]*)?$/,
+  /^\$CI_PIPELINE_SOURCE == "schedule"$/,
+  /^\$CI_PIPELINE_SOURCE =~ \/\^\((web\|api|api\|web)\)\$\/$/,
+];
+const RESERVED = ['default', 'workflow', 'include', 'stages', 'variables'];
+const DEFAULT_KEYS = ['before_script', 'after_script', 'image', 'cache', 'tags', 'interruptible', 'timeout', 'retry', 'artifacts'];
+const JOB_KEYS = ['script', 'before_script', 'after_script', 'rules', 'extends', 'stage', 'image', 'needs', 'variables', 'tags', 'interruptible',
+  'timeout', 'cache', 'artifacts', 'retry', 'allow_failure', 'when', 'dependencies', 'resource_group', 'trigger', 'parallel', 'coverage'];
+
+const refTag = { tag: '!reference', collection: 'seq', resolve: (seq) => ({ $ref: seq.toJSON() }) };
+const load = (f) => {
+  const doc = YAML.parseDocument(fs.readFileSync(f, 'utf8'), { merge: true, customTags: [refTag], uniqueKeys: true });
+  if (doc.errors.length) { err(`${f}: YAML error: ${doc.errors[0].message}`); return {}; }
+  const v = doc.toJS({ maxAliasCount: 200 });
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) { err(`${f}: top level is not a mapping`); return {}; }
+  return v;
+};
+const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x) && !x.$ref;
+const merge = (a, b) => { // GitLab's deep merge: mappings merge, anything else is replaced
+  if (!isObj(a) || !isObj(b)) return b;
+  const o = { ...a };
+  for (const k of Object.keys(b)) o[k] = k in a ? merge(a[k], b[k]) : b[k];
+  return o;
+};
+const files = [];
+const readDoc = (f, depth = 0) => {
+  const abs = path.isAbsolute(f) ? f : path.join(base, f);
+  if (depth > 8) { err(`${f}: includes nest too deep`); return {}; }
+  if (!fs.existsSync(abs)) { err(`include ${f}: file not found under ${base}`); return {}; }
+  files.push(f);
+  const doc = load(abs);
+  let out = {};
+  const inc = doc.include === undefined ? [] : Array.isArray(doc.include) ? doc.include : [doc.include];
+  for (const e of inc) {
+    const entry = typeof e === 'string' ? { local: e } : e;
+    if (!isObj(entry)) { err(`${f}: include entry ${JSON.stringify(e)} is not a string or mapping`); continue; }
+    const kinds = Object.keys(entry).filter((k) => ['local', 'component', 'remote', 'project', 'template', 'artifact'].includes(k));
+    if (kinds.length !== 1) { err(`${f}: include entry ${JSON.stringify(entry)} must have exactly one of local, component, ...`); continue; }
+    const kind = kinds[0];
+    if (kind === 'local') {
+      for (const l of [].concat(entry.local)) {
+        if (typeof l !== 'string' || /[*?]/.test(l)) { err(`${f}: include local ${JSON.stringify(l)} must be one literal path`); continue; }
+        out = merge(out, readDoc(l.replace(/^\//, ''), depth + 1));
+      }
+    } else if (kind === 'component') {
+      // pipeline components are published by this estate's catalog and run only in CI (CI.md lists them); any other source cannot be read here
+      if (!/^gitlab\.com\/dunn\.dev\/pipeline\/[\w-]+@[\d.]+$/.test(entry.component)) err(`${f}: include component ${entry.component} is not from gitlab.com/dunn.dev/pipeline at a pinned version`);
+    } else err(`${f}: include ${kind} cannot be read by this check; use local or a pinned catalog component`);
   }
-  // local includes, one level (.gitlab/rust.yml)
-  for (const m of lines.join('\n').matchAll(/^\s*- local: (\S+)/gm)) if (!files.includes(m[1])) { files.push(m[1]); parse(m[1]); }
+  delete doc.include;
+  return merge(out, doc);
 };
-parse(file);
-// a job's sections: indent-2 keys, list items at indent 4 (continuation lines folded into the item)
-const sections = (job) => {
-  const out = {}; let key = null;
-  for (const l of job.lines) {
-    const k = /^  ([\w-]+):\s*(.*)$/.exec(l);
-    if (k) { key = k[1]; out[key] = { scalar: k[2], items: [] }; continue; }
-    const it = /^    - (.*)$/.exec(l);
-    if (it && key) { out[key].items.push(it[1]); continue; }
-    if (key && out[key].items.length && /^      /.test(l)) { out[key].items[out[key].items.length - 1] += '\n' + l.trim(); continue; }
-    if (key && /^    \S/.test(l) && out[key]) out[key].items.push(l.trim());
+const doc = readDoc(file);
+
+// !reference [job, key, ...]: the value at that path of the merged config, as GitLab reads it
+const lookup = (p, seen = []) => {
+  let v = doc;
+  for (const k of p) { if (!isObj(v) && !Array.isArray(v) || !(k in v)) { err(`!reference ${JSON.stringify(p)} names nothing`); return []; } v = v[k]; }
+  return resolve(v, [...seen, p.join('/')]);
+};
+const resolve = (v, seen = []) => {
+  if (v && v.$ref) {
+    const key = v.$ref.join('/');
+    if (seen.includes(key) || seen.length > 12) { err(`!reference ${key} loops`); return []; }
+    return lookup(v.$ref, seen);
   }
-  return out;
+  if (Array.isArray(v)) return v.flatMap((x) => (x && x.$ref ? [].concat(resolve(x, seen)) : [resolve(x, seen)]));
+  if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x, seen)]));
+  return v;
 };
-const effective = (name, seen = []) => {
-  const j = jobs[name]; if (!j || seen.includes(name)) return {};
-  const own = sections(j);
-  const ext = own.extends ? (own.extends.scalar ? [own.extends.scalar.replace(/[\[\]\s]/g, '')] : own.extends.items) : [];
-  let eff = {};
-  for (const e of ext.flatMap((x) => x.split(','))) eff = { ...eff, ...effective(e, [...seen, name]) };
-  return { ...eff, ...own };
+const withExtends = (name, seen = []) => {
+  const j = doc[name];
+  if (seen.includes(name)) { err(`${name}: extends loops`); return {}; }
+  if (!isObj(j)) { err(`extends names ${name}, which is not a job or template`); return {}; }
+  let out = {};
+  for (const e of [].concat(j.extends || [])) out = merge(out, withExtends(e, [...seen, name]));
+  const { extends: _x, ...own } = j;
+  return merge(out, own);
 };
-// does the job run on a merge request or a push? No rules: yes. Otherwise a rule that is not `when: never` names one.
-const runsOnMrOrPush = (sec) => {
-  if (!sec.rules) return !!(sec.script || sec.before_script);
-  return sec.rules.items.some((r) => !/when:\s*never/.test(r) && /merge_request_event|== "push"|CI_COMMIT_BRANCH|CI_MERGE_REQUEST/.test(r));
-};
+
 // reachability from `just preflight`
-const load = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).recipes;
-const recipes = { root: load(process.env.PARITY_ROOT), rust: load(process.env.PARITY_RUST) };
+const loadJust = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).recipes;
+const recipes = { root: loadJust(path.join(process.env.PARITY_TMP, 'root.json')), rust: loadJust(path.join(process.env.PARITY_TMP, 'rust.json')) };
 const body = (r) => r.body.map((ln) => ln.filter((f) => typeof f === 'string').join(''));
 const reach = { root: new Set(), rust: new Set() };
 const visit = (scope, name) => {
@@ -80,32 +134,62 @@ const visit = (scope, name) => {
   const r = recipes[scope][name]; if (!r) return;
   reach[scope].add(name);
   for (const d of r.dependencies) visit(scope, d.recipe);
-  for (const ln of body(r)) {
-    if (/^\s*#/.test(ln)) continue;
+  for (const raw of body(r)) {
+    if (/^\s*#/.test(raw)) continue;
+    // a `just x` inside an echo or printf message is text, not a call
+    const ln = raw.replace(/\b(echo|printf)\s+("(?:[^"\\]|\\.)*"|'[^']*')/g, '');
     // a preflight line that says `cd rust` calls the rust workspace's recipes; elsewhere a call stays in its file
     const sc = name === 'preflight' && /cd rust\b/.test(ln) ? 'rust' : scope;
     for (const m of ln.matchAll(/\bjust ([a-z][\w-]*)/g)) visit(sc, m[1]);
   }
 };
-if (!recipes.root.preflight) errors.push('the root justfile has no `preflight` recipe');
-else visit('root', 'preflight');
-for (const name of Object.keys(jobs)) {
-  if (name.startsWith('.') || ['default', 'workflow', 'include', 'stages', 'variables'].includes(name)) continue;
-  const sec = effective(name);
-  if (!runsOnMrOrPush(sec)) continue;
+if (!recipes.root.preflight) err('the root justfile has no `preflight` recipe'); else visit('root', 'preflight');
+
+// is the job exempt: every rule that is not `when: never` names a tag, schedule or web/api run
+const exempt = (rules) => {
+  if (rules === undefined) return false;
+  if (!Array.isArray(rules)) { err('rules is not a list'); return false; }
+  const live = rules.flat(Infinity).filter((r) => !(isObj(r) && r.when === 'never'));
+  return live.every((r) => isObj(r) && typeof r.if === 'string' && r.changes === undefined && r.exists === undefined
+    && EXEMPT_IF.some((re) => re.test(r.if.trim())));
+};
+const lines = (name, key, v) => {
+  if (v === undefined) return [];
+  const out = [];
+  for (const item of [].concat(v).flat(Infinity)) {
+    if (typeof item !== 'string') { err(`${name}: ${key} holds a non-string item (${JSON.stringify(item)})`); continue; }
+    out.push(...item.split('\n'));
+  }
+  return out.map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+};
+
+let checked = 0;
+for (const name of Object.keys(doc)) {
+  if (RESERVED.includes(name) || name.startsWith('.')) continue;
+  if (!isObj(doc[name])) { err(`top-level key ${JSON.stringify(name)} is not a job (a mapping); hide a template with a leading dot`); continue; }
+  const job = resolve(withExtends(name));
+  const dflt = resolve(isObj(doc.default) ? doc.default : {});
+  for (const k of Object.keys(dflt)) if (!DEFAULT_KEYS.includes(k)) err(`default: key ${k} is not understood by this check`);
+  const unknown = Object.keys(job).filter((k) => !JOB_KEYS.includes(k));
+  if (unknown.length) err(`${name}: key ${unknown.join(', ')} is not understood by this check; it can run commands outside script (hooks, services, ...)`);
+  if (isObj(job.image) && Object.keys(job.image).some((k) => k !== 'name')) err(`${name}: image has ${Object.keys(job.image).filter((k) => k !== 'name').join(', ')}; an entrypoint or docker option can run commands`);
+  if (exempt(job.rules)) continue;
+  checked++;
+  if (job.trigger !== undefined) { err(`${name}: a trigger job runs on a merge request or push and its child pipeline cannot be read here`); continue; }
+  const eff = { before_script: dflt.before_script, after_script: dflt.after_script, ...job };
+  if (job.before_script === undefined) eff.before_script = dflt.before_script;
+  if (job.after_script === undefined) eff.after_script = dflt.after_script;
   let scope = 'root';
   for (const key of ['before_script', 'script', 'after_script']) {
-    for (const line of (sec[key] ? sec[key].items : [])) {
-      if (/^#/.test(line)) continue;
-      if (/\n|^[|>]/.test(line)) { errors.push(`${name}: ${key} has a multi-line item (${line.split('\n')[0]}); gate logic belongs in a just recipe`); continue; }
+    for (const line of lines(name, key, eff[key])) {
       if (SETUP.some((re) => re.test(line))) { if (line === 'cd rust') scope = 'rust'; continue; }
-      const m = /^just ([a-z][\w-]*)(\s.*)?$/.exec(line);
-      if (!m) { errors.push(`${name}: ${key} runs \`${line}\`; put it in a just recipe (setup lines are allowlisted in scripts/check-ci-parity.sh)`); continue; }
-      if (!recipes[scope][m[1]]) errors.push(`${name}: \`just ${m[1]}\` is not a recipe of the ${scope} justfile`);
-      else if (!reach[scope].has(m[1])) errors.push(`${name}: \`just ${m[1]}\` (${scope} justfile) is not reachable from \`just preflight\`; add it there, or make the job a release, schedule or tag job`);
+      const m = JUST.exec(line);
+      if (!m) { err(`${name}: ${key} runs \`${line}\`; put it in a just recipe (setup lines are allowlisted in scripts/check-ci-parity.sh)`); continue; }
+      if (!recipes[scope][m[1]]) err(`${name}: \`just ${m[1]}\` is not a recipe of the ${scope} justfile`);
+      else if (!reach[scope].has(m[1])) err(`${name}: \`just ${m[1]}\` (${scope} justfile) is not reachable from \`just preflight\`; add it there, or make the job a release, schedule or tag job`);
     }
   }
 }
-if (errors.length) { console.error('check-ci-parity: FAIL\n  ' + errors.join('\n  ')); process.exit(1); }
-console.log(`check-ci-parity: ok (${files.join(', ')}; every merge-request and push job is just calls reachable from preflight)`);
+if (errors.length) { console.error('check-ci-parity: FAIL\n  ' + [...new Set(errors)].join('\n  ')); process.exit(1); }
+console.log(`check-ci-parity: ok (${files.join(', ')}; ${checked} merge-request or push jobs, every line a just call reachable from preflight)`);
 JS

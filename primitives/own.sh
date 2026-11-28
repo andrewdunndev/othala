@@ -21,8 +21,8 @@ elif [ "$item" = p0-spine ]; then
     # p0-spine owns primitives/*, rows.json included; every other item treats rows.json as oracle
     mapfile -t oracle < <(printf '%s\n' "${oracle[@]}" | grep -vxF primitives/rows.json || true)
 else
-    # the ownership gate and the queue are the spine's: no other item may rewrite what checks it
-    oracle+=(primitives/queue.json 'primitives/*.sh' .gitlab-ci.yml)
+    # the ownership gate, the queue and the recipe that runs it (rust/justfile's own-base) are the spine's: no other item may rewrite what checks it
+    oracle+=(primitives/queue.json 'primitives/*.sh' .gitlab-ci.yml rust/justfile)
 fi
 mapfile -d '' -t paths < <(git diff --name-only --no-renames -z "$base" HEAD)
 bad=0
