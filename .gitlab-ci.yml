@@ -4,8 +4,8 @@
 # sbom and release wait on e2e. Pipelines exist for MRs, main, tags and web/api
 # runs; a push to a feature branch with no open MR gets no pipeline.
 # CI is the fast tier: the slow tier (build-othala and build-e2e-tester images
-# for e2e, e2e, e2e-upgrade) runs on schedule, and on tags because promote,
-# sbom and release need it. Locally: `just e2e`.
+# for e2e, e2e, e2e-upgrade) runs on schedule, on a web or api run with RUN_E2E=1, and
+# on tags because promote, sbom and release need it. Locally: `just e2e`.
 # Policy: CI.md. Run `just preflight` first; this pipeline is its replay, and
 # scripts/check-ci-parity.sh (in `just purity`) fails a merge-request or push job
 # that holds anything but `just` calls reachable from preflight.
@@ -131,6 +131,9 @@ include:
   - if: '$CI_PIPELINE_SOURCE == "schedule"'
     variables:
       VERSION: $CI_COMMIT_SHORT_SHA
+  - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_E2E == "1"'
+    variables:
+      VERSION: $CI_COMMIT_SHORT_SHA
 
 build-othala:
   rules: !reference [.heavy-image-rules]
@@ -149,9 +152,8 @@ verify-othala:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
 # Installs the previous release, upgrades it per DEPLOY.md and checks identity, session and grant survive.
-# GIT_DEPTH 0: it reads the release tags. Rules replace the e2e job's: it gates the release on tags, and
-# on an MR it runs only where an upgrade could break (the deployment, the Ory configs, the upgrade steps and the
-# harness and image they run on).
+# GIT_DEPTH 0: it reads the release tags. Rules replace the e2e job's: it runs on tags, the nightly schedule, or on
+# demand with RUN_E2E=1 (`glab ci run -b <branch> --variables RUN_E2E:1`); never on an MR.
 e2e-upgrade:
   extends: e2e
   variables:
@@ -161,6 +163,7 @@ e2e-upgrade:
       variables:
         AUTH_VERSION: "$CI_COMMIT_TAG"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_E2E == "1"'
   script:
     - cd e2e
     - bash upgrade.sh
@@ -380,3 +383,4 @@ e2e:
       variables:
         AUTH_VERSION: "$CI_COMMIT_TAG"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_E2E == "1"'
