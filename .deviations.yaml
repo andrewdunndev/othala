@@ -6,3 +6,11 @@
     through container-sbom. Closes if the catalog gains an image-shaped
     attest.
   owner: root@dunn.dev
+- standard: repository
+  assertion: gitlab:only_allow_merge_if_pipeline_succeeds
+  reason: |
+    Off by operator ruling on 2026-11-28: zone sessions land on a local
+    green gate while SaaS CI minutes are exhausted. Revisit when CI runs
+    on own metal with capacity, then turn the setting back on and drop
+    this entry.
+  owner: root@dunn.dev
