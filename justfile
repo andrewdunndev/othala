@@ -38,7 +38,7 @@ check: node-guard
 preflight *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-2} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2}
+    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-2} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} VITEST_MAX_WORKERS=${VITEST_MAX_WORKERS:-4}
     full=0 mutants=1 e2e=1 branch=""
     for a in {{ args }}; do
         case $a in
@@ -54,7 +54,7 @@ preflight *args:
     mkdir -p ~/log
     log=~/log/preflight-${sha:0:8}.log
     echo "$sha" > "$log"
-    echo "preflight $sha caps: jobs=$CARGO_BUILD_JOBS mutants=$MUTANTS_JOBS test-threads=$RUST_TEST_THREADS full=$full mutants=$mutants e2e=$e2e" | tee -a "$log"
+    echo "preflight $sha caps: vitest=$VITEST_MAX_WORKERS jobs=$CARGO_BUILD_JOBS mutants=$MUTANTS_JOBS test-threads=$RUST_TEST_THREADS full=$full mutants=$mutants e2e=$e2e" | tee -a "$log"
     git fetch -q origin main || { echo "preflight: git fetch origin main failed; the base must be current" | tee -a "$log"; exit 1; }
     mb=$(git merge-base origin/main HEAD) || { echo "preflight: no merge base with origin/main (git fetch origin)" | tee -a "$log"; exit 1; }
     changed=$(git diff --no-renames --name-only "$mb" HEAD)
