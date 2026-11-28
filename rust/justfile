@@ -306,7 +306,7 @@ deny: (tool-pins "cargo-deny")
     { cat deny.toml; ./crates.sh | jq -rs '"allow = [\([.[] | .name, .allow[]?] | unique | map("{ name = \"\(.)\" }") | join(", "))]"'; } > "{{target}}/deny.toml"
     cargo deny --config "{{target}}/deny.toml" check advisories bans licenses sources
 
-# no member that sets its own lint table (one without `[lints] workspace = true`) is in a published crate's runtime graph, every feature on
+# no member that sets its own lint table (one without `[lints] workspace = true`) is in a published crate's runtime graph, every feature and target on
 deps:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -315,7 +315,8 @@ deps:
     done)
     [ -n "$own" ] || exit 0
     for c in $(./crates.sh | jq -r 'select(.published) | .name'); do
-        bad=$(cargo tree --locked -p "$c" -e normal,build --all-features --prefix none --format '{p}' | cut -d' ' -f1 | sort -u | grep -xF "$own" || true)
+        tree=$(cargo tree --locked -p "$c" -e normal,build --all-features --target all --prefix none --format '{p}')
+        bad=$(cut -d' ' -f1 <<< "$tree" | sort -u | grep -xF "$own" || true)
         [ -z "$bad" ] || { echo "deps $c: its runtime graph holds $(tr '\n' ' ' <<< "$bad")which sets its own lints"; exit 1; }
     done
 

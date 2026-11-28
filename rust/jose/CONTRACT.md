@@ -1,6 +1,6 @@
 # jose contract
 
-The public surface is the generated `public-api.txt`. Item tags (`jose-NN`) name the queue item that landed a claim; `git log --grep` finds it. Each claim carries one tag from the claims ledger: *Type* (the program does not compile), *Runtime* (a check returns an error or a value), *Obligation* (the consumer's or host's, which the crate cannot see). Non-goals and non-claims follow; each non-goal names the claim that holds it.
+The public surface is the generated `public-api.txt`. Item tags (`jose-NN`) name the change that landed a claim; `git log --grep` finds it. Each claim carries one tag from the claims ledger: *Type* (the program does not compile), *Runtime* (a check returns an error or a value), *Obligation* (the consumer's or host's, which the crate cannot see). Non-goals and non-claims follow; each non-goal names the claim that holds it.
 
 Checks:
 - `ui:x (Ennnn)` is `tests/ui/fail/x.rs` with its committed `.stderr` opening with that rustc code, and its compiling twin `tests/ui/pass/x.rs` one line and one token away (`just twins`). `tests/ledger.rs` fails unless the cases on disk are exactly the names below; `ui:x (Ennnn, jose-NN)` lands with that item, since its case calls a function that item writes. `off_*` cases run with every feature off, the rest with every feature on.
@@ -38,8 +38,8 @@ Checks:
 - T24 Time enters only as a `UnixTime` argument and randomness only as `&mut impl Entropy`; no verify and no `decrypt` takes entropy: `just api`, gate:lint (clock and OS randomness are `disallowed_methods`).
 - T25 `no_std` plus `alloc` for wasm32-unknown-unknown and thumbv7em-none-eabi, with no features and with every feature: gate:wasm, gate:thumb.
 - T26 MSRV 1.89 against the committed lock: gate:msrv.
-- T27 The direct runtime dependencies are `Cargo.toml`'s (base, serde, serde_json without `arbitrary_precision` or `preserve_order`, sha2, hmac, p256, p384, ecdsa, ed25519-dalek, rsa, aes, aes-gcm, cbc, aes-kw, one-step-kdf; `es512` adds p521, `rsa-decrypt` sha1 and rand_core, `rsa-sign` rand_core); curve crates without `std`; the `Entropy`-to-`rand_core` adapter rsa needs is private to jose: gate:deny.
-- T28 Three features, all off by default: `es512`, `rsa-decrypt`, `rsa-sign`; every other algorithm is always built: `Cargo.toml`, gate:test with every feature and with none (R-i).
+- T27 The direct runtime dependencies are `Cargo.toml`'s (`cargo tree -e normal`), serde_json without `arbitrary_precision` or `preserve_order` and the curve crates without `std`; the `Entropy`-to-`rand_core` adapter rsa needs is private to jose: gate:deny.
+- T28 Three features, all off by default: `es512`, `rsa-decrypt`, `rsa-sign`; every other algorithm is always built: `Cargo.toml`, gate:test with every feature, gate:mutants-off with none (R-i).
 - T29 The modules sit in the layers `layers.json` lists and import only from their own layer or below, so no import cycle exists between modules (`alg` does not reach JWE internals, `key` does not reach `jwk`): gate:layers, whose self-test plants each form of bad import (`super::`, `super::super::`, a module-namespace import, an aliased re-export, code after an inner `cfg(test)`, an inline `crate::` path after a URL string, a same-layer cycle, an unplaced module, an unresolved path) in a temporary copy and requires its exact error.
 
 ## Runtime: JWS
