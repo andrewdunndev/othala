@@ -4,7 +4,7 @@ import mark from '../mark.svg?raw';
 import '../styles/site.css';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { guides, lede, site, docLinkMap } from '../lib/sections';
+import { guides, lede, site, docLinkMap, repo } from '../lib/sections';
 import { renderMarkdown } from '../lib/render';
 
 export function getStaticPaths() {
@@ -30,6 +30,7 @@ const sections = at < 0 ? [] : body.slice(at).split(/(?=<h2 )/).map(s => {
 });
 ---
 <FolioLayout {...site} mark={mark} title={index ? 'Guides' : label} description={lede}>
+  <p slot="colophon">{site.name} · <a href={repo}>Source</a></p>
   <div class="wrap page">
     {index ? (
       <>

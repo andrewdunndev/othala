@@ -11,6 +11,8 @@ export const guides: SectionPage[] = [
 
 export const lede = 'The integration commitments that keep an Ory deployment durable across upgrades, how applications are connected over OIDC, and how the substrate is hardened.';
 
+export const repo = 'https://gitlab.com/dunn.dev/othala';
+
 export const site = {
   name: 'othala.dunn.dev',
   nav: [

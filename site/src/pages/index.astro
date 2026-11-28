@@ -6,7 +6,7 @@ import '../styles/site.css';
 import Figure from '@dunn.dev/reference/folio-guide/Figure.astro';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { site, lede } from '../lib/sections';
+import { site, lede, repo } from '../lib/sections';
 
 const manifestKeep = /^(presentation|presentation\.(name|url|access.*)|oidc|oidc\.(client_id|redirect_uris.*)|consent|consent\.group_role_map.*)$/;
 const manifest = (() => {
@@ -60,6 +60,7 @@ const entryPoints = [
 
 ---
 <FolioLayout {...site} mark={mark} description="Othala is one family's single sign-on: one passkey for every app in the house, groups that decide what each person can do, and the login, consent and access-gate code Ory leaves to the integrator.">
+  <p slot="colophon">{site.name} · <a href={repo}>Source</a></p>
   <header class="cover">
     <div class="wrap head-grid">
       <div>

@@ -23,6 +23,8 @@ A remembered subject skips the passkey but never the gate: Hydra's memory of a p
 
 The gate runs again at consent, then groups map to the claims the token carries. Consent is never remembered, so every authorize passes the gate.
 
+> The accept step composes the id_token claims in `claims.ts`. Pinned by `e2e/playwright/tests/t-access-model.spec.ts` and `i-passkey-register-login.spec.ts`.
+
 > The [Per-app OIDC](/guides/per-app-oidc/) guide walks one relying party through it; `ARCHITECTURE.md` § The OIDC path has the sequencing.
 
 ## Code

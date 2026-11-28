@@ -17,6 +17,8 @@ One process, two listeners. The portal runs a public listener the edge reaches a
 
 Every admin-API caller stays in one trust domain, so there is no service-to-service authorization problem.
 
+> Enforced by the Ory config render, which fails when the admin bind-address token is unset, and by `requireAdminSession` (`portal/src/lib/admin.ts`). Pinned by `d-admin-aal2-stepup.spec.ts` and `f-aal2-bypass.spec.ts`.
+
 > `ARCHITECTURE.md` § Trust boundary has the enforcement; the [Hardening](/guides/hardening/) guide's Admin-API isolation section walks the control end to end.
 
 ## Two databases

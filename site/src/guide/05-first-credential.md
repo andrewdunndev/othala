@@ -17,7 +17,7 @@ A recovery link and a one-time code are minted together and handed over on a con
 
 When the target carries the admin marker, recovery is refused before Kratos is asked, so an admin's own recovery stays at the console.
 
-> Pinned by `portal/scripts/admin-recovery-gate.test.mjs` and `zh-admin-create-identity.spec.ts`.
+> The admin side is `createIdentity` (`admin-api.ts`), `getRecoveryLink` and `shouldRefuseRecovery`. Pinned by `portal/scripts/admin-recovery-gate.test.mjs` and `e2e/playwright/tests/zh-admin-create-identity.spec.ts`.
 
 ## Redeem
 

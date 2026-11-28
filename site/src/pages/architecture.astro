@@ -3,11 +3,12 @@ import { getCollection } from 'astro:content';
 import FolioLayout from '@dunn.dev/reference/folio-site/FolioLayout.astro';
 import FolioGuide from '@dunn.dev/reference/folio-guide/FolioGuide.astro';
 import mark from '../mark.svg?raw';
-import { site } from '../lib/sections';
+import { site, repo } from '../lib/sections';
 
 const chapters = await getCollection('chapters');
 ---
 <FolioLayout {...site} mark={mark} title="Architecture" description="How Kratos, Hydra, the portal, and the edge fit together in Othala, told through six figures: trust boundary, OIDC login, forward-auth, session revocation, the first credential and group binding.">
+  <p slot="colophon">{site.name} · <a href={repo}>Source</a></p>
   <FolioGuide chapters={chapters} primitives={[]} title="Architecture" deck="Six figures: who is inside the trust boundary, how a login becomes a token, how an app with no OIDC gets an answer anyway, what happens on sign-out, how the first credential gets in the door and how one group becomes two different grants." />
   <script>import '../scripts/walk.js';</script>
 </FolioLayout>
