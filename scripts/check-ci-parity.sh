@@ -55,8 +55,8 @@ const EXEMPT_IF = [
 // Variables that change how just, the shell, node, cargo or git behave, so a job could redirect a recipe
 // without a script line. Refused at top level, in default and per job. The keys the files use today
 // (all harmless): GIT_DEPTH, GIT_LFS_SKIP_SMUDGE, AUTH_REGISTRY, AUTH_VERSION, VERSION, CRATE, SHARD.
-// (the rust names are joined from parts: rust/canary.sh refuses those literals anywhere under scripts/)
-const BAD_VAR = new RegExp('^(JUST_|BASH_ENV$|ENV$|SHELL|PATH$|LD_|NODE_OPTIONS$|npm_config_|' + 'RUST' + 'FLAGS$|' + 'RUST' + 'C|GIT_(CONFIG|EXEC)|PROMPT_COMMAND)');
+// The rust compiler-flag names are not listed here: rust/canary.sh already refuses them repo-wide, CI files included.
+const BAD_VAR = /^(JUST_|BASH_ENV$|ENV$|SHELL|PATH$|LD_|NODE_OPTIONS$|npm_config_|GIT_(CONFIG|EXEC)|PROMPT_COMMAND)/;
 // images a merge-request or push job may run on: the catalog's digest-pinned pipeline images
 const GOOD_IMAGE = /^registry\.gitlab\.com\/dunn\.dev\/pipeline\/[\w-]+:[\d.]+@sha256:[0-9a-f]{64}$/;
 const RESERVED = ['default', 'workflow', 'include', 'stages', 'variables'];

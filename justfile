@@ -30,7 +30,7 @@ check: node-guard
     cd portal && npm run check
     portal/node_modules/.bin/tsc --noEmit -p e2e
     portal/node_modules/.bin/tsc --noEmit -p site
-    cd portal && npm test -- ${VITEST_ARGS:-}
+    cd portal && npm test
     cd portal && npm run lint:manifests
     node scripts/check-yaml.mjs
 
@@ -38,7 +38,7 @@ check: node-guard
 preflight *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-2} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} VITEST_MAX_WORKERS=${VITEST_MAX_WORKERS:-2} VITEST_ARGS=${VITEST_ARGS:---testTimeout=30000}
+    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-2} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} VITEST_MAX_WORKERS=${VITEST_MAX_WORKERS:-2}
     full=0 mutants=1 e2e=1 branch=""
     for a in {{ args }}; do
         case $a in
