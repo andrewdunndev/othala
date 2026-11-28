@@ -18,6 +18,11 @@ load = lambda p: json.load(open(os.path.join(V, p), encoding="utf-8"))
 b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 unb64 = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
+# the bounds this oracle states for the limits family: house constants of the jose crate (the specs name no number), each
+# printed in rust/jose/public-api.txt; check_vectors.py reads this literal and fails when a value differs from that file
+# or when a committed case names a bound stated nowhere
+BOUNDS = {"jose::MAX_COMPACT_LEN": 16384, "jose::MAX_JSON_DEPTH": 32, "jose::MAX_JWKS_KEYS": 32}
+
 jws_cases = load("rfc7515/jws.json")["cases"]
 HS = jws_cases[0]["jwk"]  # RFC 7515 A.1
 RSA = jws_cases[5]["jwk"]  # RFC 7515 A.2
@@ -254,8 +259,7 @@ def thumbprint():
 
 def limits():
     # each bound at the crate constant (excess 0: accepted) and one past it (excess 1: TooLarge); each case carries its exact input
-    # the constants of rust/jose/CONTRACT.md, Signatures: MAX_COMPACT_LEN = 16_384, MAX_JSON_DEPTH = 32 (header, claims and JWK depth), MAX_JWKS_KEYS = 32
-    MAX_COMPACT, MAX_DEPTH, MAX_KEYS = 16384, 32, 32
+    MAX_COMPACT, MAX_DEPTH, MAX_KEYS = (BOUNDS["jose::" + n] for n in ("MAX_COMPACT_LEN", "MAX_JSON_DEPTH", "MAX_JWKS_KEYS"))
     l = lambda cid, spec, bound, ex, recipe, expect=None, **inp: case(cid, spec, expect or (OK if ex == 0 else kind("TooLarge")), op="limit", bound=bound, excess=ex, recipe=recipe, **inp, alg="HS256", jwk=HS)
     # a JWS is given as its header text and payload text (token = base64url(header) "." base64url(payload) "." base64url(HS256 MAC over those two parts with jwk)),
     # not as a ready token: a whole token reads as a credential to the repository secret scan
@@ -306,4 +310,4 @@ write("keys.json", "key and algorithm binding; " + SRC, keys())
 write("jwks.json", "JWK Set decoding and lookup; " + SRC, jwks())
 write("claims.json", "JWT claims validation under a Policy (iss, aud, typ at+jwt, leeway 60, now 1700000000); " + SRC, claims())
 write("thumbprint.json", "JWK thumbprints computed per RFC 7638 3.2 (SHA-256 of the required members, sorted, no whitespace); " + SRC, thumbprint())
-write("limits.json", "each bound of contract rule 5.7 at the crate constant (excess 0, accepted by the reader the bound names; for claims-depth-at-bound, whose public reader VerifiedJwt::claims needs a Policy, the expectation is not_kind TooLarge: any outcome but TooLarge) and one past it (excess 1, TooLarge); the rule states no number, so `bound` names the crate constant, whose value is read from rust/jose/CONTRACT.md Signatures (MAX_COMPACT_LEN 16384, MAX_JSON_DEPTH 32 for header, claims and JWK depth, MAX_JWKS_KEYS 32), and each case carries its exact input (header_json and payload_json or payload_repeat for a JWS, `input` for the JWKS text) built per `recipe`", limits())
+write("limits.json", "each bound of contract rule 5.7 at the crate constant (excess 0, accepted by the reader the bound names; for claims-depth-at-bound, whose public reader VerifiedJwt::claims needs a Policy, the expectation is not_kind TooLarge: any outcome but TooLarge) and one past it (excess 1, TooLarge); the rule states no number, so `bound` names the crate constant and this oracle states its value itself (MAX_COMPACT_LEN 16384, MAX_JSON_DEPTH 32 for header, claims and JWK depth, MAX_JWKS_KEYS 32: house constants, not spec facts), which tools/check_vectors.py compares with the value printed for that constant in rust/jose/public-api.txt, and each case carries its exact input (header_json and payload_json or payload_repeat for a JWS, `input` for the JWKS text) built per `recipe`", limits())

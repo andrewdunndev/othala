@@ -14,6 +14,10 @@ import base64, hashlib, hmac, json, os, re, sys
 OUT = sys.argv[1]
 b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
+# the bounds the cbor.json limit cases name (their recipes say "the bound plus one"): house constants of the webauthn-rp crate,
+# each printed in rust/webauthn-rp/public-api.txt; check_vectors.py fails when a value differs from that file
+BOUNDS = {"webauthn_rp::MAX_CBOR_DEPTH": 16, "webauthn_rp::MAX_CBOR_ITEMS": 1024}
+
 # P-256 (SEC 2 2.4.2 / FIPS 186-4 D.1.2.3)
 P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 A = P - 3
