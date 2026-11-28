@@ -356,6 +356,7 @@ e2e:
     - docker --version
     - jq --version || true
     - python3 --version
+    - just --version
   script:
     - cd e2e
     - bash validate.sh
