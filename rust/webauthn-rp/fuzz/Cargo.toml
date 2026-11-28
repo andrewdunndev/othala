@@ -11,6 +11,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 webauthn-rp = { path = ".." }
+# the COSE parser is compiled in from src/, with its key arithmetic
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
 
 [[bin]]
 name = "attestation_object"
@@ -27,8 +29,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "cbor"
+path = "fuzz_targets/cbor.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "client_data"
 path = "fuzz_targets/client_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cose_key"
+path = "fuzz_targets/cose_key.rs"
 test = false
 doc = false
 bench = false
