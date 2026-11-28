@@ -5,4 +5,6 @@ node = "24"
 just = "1.59.0"
 "github:sourcefrog/cargo-mutants" = "27.1.0"
 jq = "1.7"
+# the fuzz tier's runner (a prebuilt binary; the justfile pins the nightly it runs under)
+"github:rust-fuzz/cargo-fuzz" = "0.13.2"
 "github:EmbarkStudios/cargo-deny" = "0.22.1"
