@@ -407,6 +407,7 @@ name = "webauthn-rp-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "p256",
  "webauthn-rp",
 ]
 
