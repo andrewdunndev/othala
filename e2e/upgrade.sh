@@ -74,7 +74,7 @@ check "consent session survives" "$(probe "fetch('http://${HYDRA_ADMIN_BIND_HOST
 check "issuer unchanged" "$(probe "fetch('http://hydra:4444/.well-known/openid-configuration').then(async r=>{process.stdout.write((await r.json()).issuer);process.exit(0)}).catch(()=>process.exit(1))")" "${OTHALA_PUBLIC_URL}/"
 
 if [[ "$OLD_PG" != "$NEW_PG" ]]; then
-    VNUM=$(docker compose exec -T postgres psql -U postgres -Atc 'show server_version_num' | _strip_ansi | tr -d '\r')
+    VNUM=$(docker compose exec -T postgres psql -U postgres -Atq <<<'show server_version_num' | _strip_ansi | tr -d '\r')
     check "server is postgres $NEW_PG" "${VNUM:0:${#NEW_PG}}" "$NEW_PG"
     for t in "kratos identities" "hydra hydra_client" "hydra hydra_oauth2_flow" "hydra hydra_oauth2_authentication_session"; do
         B=$(_strip_ansi < pg-upgrade/counts.before | tr -d '\r' | grep -x "$t [0-9]*"); A=$(_strip_ansi < pg-upgrade/counts.after | tr -d '\r' | grep -x "$t [0-9]*")

@@ -175,6 +175,6 @@ Each release's `deploy/example/compose.yml` pins the upstream Ory digests its e2
    every table's row count matches the dump's (`counts.before`, `counts.after`). Then check the discovery document and a real login.
    The old data directory is never deleted; remove it yourself once you trust the new one.
    Rollback: `docker compose down`, pin the old image, then
-   `docker compose run --rm --no-deps -T --entrypoint sh postgres -c 'mv /var/lib/postgresql/19/docker /var/lib/postgresql/19/docker.failed && mv /var/lib/postgresql/18/docker.pre-upgrade /var/lib/postgresql/18/docker'`
+   `docker compose run --rm --no-deps -T --entrypoint sh postgres <<< 'mv /var/lib/postgresql/19/docker /var/lib/postgresql/19/docker.failed && mv /var/lib/postgresql/18/docker.pre-upgrade /var/lib/postgresql/18/docker'`
    (majors as yours), and `docker compose up -d`. Data written since the upgrade is not in the old
    directory; restore that dump per [the backup runbook](docs/runbooks/postgres-backup.md) if you need it.

@@ -23,13 +23,16 @@ export COMPOSE_FILE="${1:-deploy/example/compose.yml}"
 # podman-compose prepends an ANSI reset to the first line of exec output; strip it, and the CRs a tty adds.
 clean() { sed 's/\x1b\[[0-9;]*m//g' | tr -d '\r'; }
 pg() { docker compose exec -T postgres "$@"; }
+# Only subcommands and flags that both docker compose v2 and podman-compose (what `docker compose` is on a podman host) have:
+# exec -T, run --rm --no-deps -T --entrypoint, up -d --force-recreate --no-deps, stop. No rm, cp, config --images.
+# Scripts and SQL go in on stdin (exec and run keep stdin open), so no argument carries spaces or quotes.
 
 backup() {
     umask 077
     mkdir -p "$dir"
     # Binary output cannot be cleaned in place, so it travels as base64.
     for db in kratos hydra; do
-        pg sh -c "pg_dump --username postgres --format custom --dbname $db | base64" | clean | base64 -d > "$dir/$db.dump.partial"
+        pg sh <<<"pg_dump --username postgres --format custom --dbname $db | base64" | clean | base64 -d > "$dir/$db.dump.partial"
     done
     for db in kratos hydra; do mv "$dir/$db.dump.partial" "$dir/$db.dump"; done
 }
@@ -42,7 +45,7 @@ restore() {
 
 counts() {
     for db in kratos hydra; do
-        pg psql --username postgres --dbname "$db" -Atq -F ' ' -c "select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1" | clean | sed "s/^/$db /"
+        pg psql --username postgres --dbname "$db" -Atq -F '|' <<<"select table_name, (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1" | clean | tr '|' ' ' | sed "s/^/$db /"
     done
 }
 
@@ -58,30 +61,32 @@ upgrade() {
     for db in kratos hydra; do
         [[ ! -e "$dir/$db.dump" ]] || { echo "$dir/$db.dump exists; use an empty <dir> (a rerun must not overwrite good dumps)" >&2; exit 1; }
     done
-    target=$(docker compose config --images | sed -n 's#^.*postgres:\([0-9][0-9]*\).*#\1#p' | head -1)
-    running=$(pg psql --username postgres -Atqc 'show server_version_num' | clean)
+    # The target major is whatever the pinned image's binary reports.
+    target=$(docker compose run --rm --no-deps -T --entrypoint postgres postgres --version </dev/null | clean | sed -n 's/.*PostgreSQL) \([0-9][0-9]*\).*/\1/p' | head -1)
+    running=$(pg psql --username postgres -Atq <<<'show server_version_num' | clean)
     running=$((running / 10000))
-    [[ -n "$target" ]] || { echo "no postgres:<major> image in $COMPOSE_FILE" >&2; exit 1; }
+    [[ -n "$target" ]] || { echo "could not read the postgres major of the image in $COMPOSE_FILE" >&2; exit 1; }
     [[ "$running" != "$target" ]] || { echo "the running server is already postgres $target; nothing to upgrade (a rerun after the data move: restore from the dumps instead)" >&2; exit 1; }
 
     docker compose stop othala kratos hydra render
     backup
     validate
     counts > "$dir/counts.before"
-    docker compose rm -sf postgres
+    docker compose stop postgres
     # The new image mounts the same volume; busybox sh renames every other major's docker dir.
-    docker compose run --rm --no-deps -T --entrypoint sh postgres -c '
-      set -eu
-      new=$(postgres --version | sed "s/[^0-9]*\([0-9][0-9]*\).*/\1/")
-      for d in /var/lib/postgresql/*/docker; do
-        [ -d "$d" ] || continue
-        m=${d#/var/lib/postgresql/}; m=${m%/docker}
-        [ "$m" != "$new" ] || continue
-        [ ! -e "$d.pre-upgrade" ] || { echo "$d.pre-upgrade exists" >&2; exit 1; }
-        mv "$d" "$d.pre-upgrade"
-        echo "kept $d.pre-upgrade"
-      done'
-    docker compose up -d postgres
+    docker compose run --rm --no-deps -T --entrypoint sh postgres <<'SH'
+set -eu
+new=$(postgres --version | sed "s/[^0-9]*\([0-9][0-9]*\).*/\1/")
+for d in /var/lib/postgresql/*/docker; do
+  [ -d "$d" ] || continue
+  m=${d#/var/lib/postgresql/}; m=${m%/docker}
+  [ "$m" != "$new" ] || continue
+  [ ! -e "$d.pre-upgrade" ] || { echo "$d.pre-upgrade exists" >&2; exit 1; }
+  mv "$d" "$d.pre-upgrade"
+  echo "kept $d.pre-upgrade"
+done
+SH
+    docker compose up -d --force-recreate --no-deps postgres
     # Init runs a socket-only server first; TCP answers only once the real one is up.
     for _ in $(seq 60); do
         pg pg_isready -h 127.0.0.1 -U postgres -q && break
