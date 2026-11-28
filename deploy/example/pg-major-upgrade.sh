@@ -72,7 +72,8 @@ upgrade() {
     backup
     validate
     counts > "$dir/counts.before"
-    docker compose stop postgres
+    # down, never -v: containers and networks go (stopped dependents block recreating postgres), named volumes stay.
+    docker compose down
     # The new image mounts the same volume; busybox sh renames every other major's docker dir.
     docker compose run --rm --no-deps -T --entrypoint sh postgres <<'SH'
 set -eu
@@ -86,13 +87,14 @@ for d in /var/lib/postgresql/*/docker; do
   echo "kept $d.pre-upgrade"
 done
 SH
-    docker compose up -d --force-recreate --no-deps postgres
+    docker compose up -d --no-deps postgres
     # Init runs a socket-only server first; TCP answers only once the real one is up.
+    ready=""
     for _ in $(seq 60); do
-        pg pg_isready -h 127.0.0.1 -U postgres -q && break
+        if pg pg_isready -h 127.0.0.1 -U postgres -q; then ready=1; break; fi
         sleep 2
     done
-    pg pg_isready -h 127.0.0.1 -U postgres -q
+    [[ -n "$ready" ]] || { echo "postgres $target not ready after 120s" >&2; docker compose logs --tail 40 postgres >&2 || true; exit 1; }
     restore
     counts > "$dir/counts.after"
     diff "$dir/counts.before" "$dir/counts.after" || { echo "row counts differ after restore" >&2; exit 1; }
