@@ -2,7 +2,8 @@
 // section 7.2 (JWS general and flattened) and RFC 7516 section 7.2 (JWE general and flattened), built and checked from
 // node:crypto alone, no npm packages and no jose source read.
 // `node json.mjs <issue|check> <jws-keys.json> <jwe-keys.json> [< bundle.json]`
-// issue: stdout is Node's bundle, { jws: [{ name, doc, payload }], jwe: [{ name, doc, plaintext }] }: a general JWS over
+// issue: stdout is Node's bundle, { jws: [{ name, doc, content }], jwe: [{ name, doc, content }] } (content: the payload or
+//   the plaintext text): a general JWS over
 //   two signatures (ES256 and EdDSA, each with its own kid and per-signature unprotected header), a flattened JWS under
 //   each, a general JWE over two recipients (A128KW and ECDH-ES+A128KW, shared and per-recipient unprotected headers,
 //   AAD) and two flattened JWEs with the same members (A128KW with A256CBC-HS512, ECDH-ES+A128KW with A128GCM).
@@ -207,23 +208,23 @@ if (mode === 'issue') {
   const es = signEntry('ES256', { alg: 'ES256' }, { kid: jwsKeys.find((k) => k.alg === 'ES256').kid }, payloadText);
   const ed = signEntry('EdDSA', { alg: 'EdDSA', kid: jwsKeys.find((k) => k.alg === 'EdDSA').kid }, { 'x-note': 'unprotected' }, payloadText);
   const jws = [
-    { name: 'general', doc: { payload: payloadText, signatures: [es, ed] }, payload },
-    { name: 'flattened ES256', doc: { payload: payloadText, ...es }, payload },
-    { name: 'flattened EdDSA', doc: { payload: payloadText, ...ed }, payload },
+    { name: 'general', doc: { payload: payloadText, signatures: [es, ed] }, content: payload },
+    { name: 'flattened ES256', doc: { payload: payloadText, ...es }, content: payload },
+    { name: 'flattened EdDSA', doc: { payload: payloadText, ...ed }, content: payload },
   ];
   const plaintext = 'the plaintext of a JWE JSON serialization';
   const aad = Buffer.from('interop additional authenticated data');
   const shared = { 'x-shared': 'unprotected' };
   const both = [{ alg: 'A128KW', kid: 'a128kw' }, { alg: 'ECDH-ES+A128KW', kid: 'p256' }];
   const jwe = [
-    { name: 'general', doc: await sealJwe('A128GCM', both, shared, aad, plaintext), plaintext },
-    { name: 'flattened A128KW', doc: await sealJwe('A256CBC-HS512', [both[0]], shared, aad, plaintext), plaintext },
-    { name: 'flattened ECDH-ES+A128KW', doc: await sealJwe('A128GCM', [both[1]], shared, aad, plaintext), plaintext },
+    { name: 'general', doc: await sealJwe('A128GCM', both, shared, aad, plaintext), content: plaintext },
+    { name: 'flattened A128KW', doc: await sealJwe('A256CBC-HS512', [both[0]], shared, aad, plaintext), content: plaintext },
+    { name: 'flattened ECDH-ES+A128KW', doc: await sealJwe('A128GCM', [both[1]], shared, aad, plaintext), content: plaintext },
   ];
   process.stdout.write(JSON.stringify({ jws, jwe }));
 } else if (mode === 'check') {
   const bundle = JSON.parse(fs.readFileSync(0, 'utf8'));
-  for (const { name, doc, payload } of bundle.jws) {
+  for (const { name, doc, content: payload } of bundle.jws) {
     const signatures = doc.signatures ?? [doc];
     jwsCheck(doc, payload).forEach((v) => report(v.why === null, `node verifies jose jws ${name} ${v.alg}${v.why ? ` (${v.why})` : ''}`));
     signatures.forEach((_, i) => {
@@ -234,7 +235,7 @@ if (mode === 'issue') {
       report(v.why === 'bad signature', `node refuses jose jws ${name} ${v.alg} with a signature byte changed (${v.why})`);
     });
   }
-  for (const { name, doc, plaintext } of bundle.jwe) {
+  for (const { name, doc, content: plaintext } of bundle.jwe) {
     for (const v of await jweCheck(doc, plaintext)) report(v.why === null, `node opens jose jwe ${name} ${v.alg}${v.why ? ` (${v.why})` : ''}`);
     const damaged = { ...doc, tag: flipByte(doc.tag) };
     for (const v of await jweCheck(damaged, plaintext)) report(v.why === CONTENT_FAIL, `node refuses jose jwe ${name} ${v.alg} with the tag changed (${v.why})`);
