@@ -6,6 +6,9 @@
 # CI is the fast tier: the slow tier (build-othala and build-e2e-tester images
 # for e2e, e2e, e2e-upgrade) runs on schedule, and on tags because promote,
 # sbom and release need it. Locally: `just e2e`.
+# Policy: CI.md. Run `just preflight` first; this pipeline is its replay, and
+# scripts/check-ci-parity.sh (in `just purity`) fails a merge-request or push job
+# that holds anything but `just` calls reachable from preflight.
 
 default:
   interruptible: true
@@ -279,10 +282,9 @@ check-ownership:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - git fetch origin +refs/heads/main:refs/remotes/origin/main
   script:
-    - branch=${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-$CI_COMMIT_BRANCH}
-    # the base's own.sh and queue judge the branch, so a branch edit to either has no effect
-    - base=$(git merge-base origin/main HEAD)
-    - git show "$base:primitives/own.sh" | bash -s -- "${branch#item/}"
+    # `just own-base` runs the base's own.sh and queue, so a branch edit to either has no effect
+    - cd rust
+    - just own-base "${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-$CI_COMMIT_BRANCH}"
 
 # check-rust-scheduled: `just gate-slow` on a schedule only (never push or MR: ~15 runner-hours), as the child pipeline `just slow-plan` writes
 # (one job per crate shard, .gitlab/rust.yml's .slow), so no crate list or shard count lives in this file.

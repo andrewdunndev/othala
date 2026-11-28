@@ -34,6 +34,47 @@ check: node-guard
     cd portal && npm run lint:manifests
     node scripts/check-yaml.mjs
 
+# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. `full=1` forces e2e and the rust gates whatever the diff. Caps default to CARGO_BUILD_JOBS=4 MUTANTS_JOBS=3 RUST_TEST_THREADS=2 and any of them can be set in the environment. Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
+preflight full="0":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-3} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2}
+    full={{ full }}
+    [ -z "$(git status --porcelain)" ] || { echo "preflight: the tree is not clean; a PASS names a commit, so commit first"; exit 1; }
+    sha=$(git rev-parse HEAD)
+    mkdir -p ~/log
+    log=~/log/preflight-${sha:0:8}.log
+    echo "$sha" > "$log"
+    echo "preflight $sha caps: jobs=$CARGO_BUILD_JOBS mutants=$MUTANTS_JOBS test-threads=$RUST_TEST_THREADS full=$full" | tee -a "$log"
+    mb=$(git merge-base origin/main HEAD) || { echo "preflight: no merge base with origin/main (git fetch origin)" | tee -a "$log"; exit 1; }
+    changed=$(git diff --no-renames --name-only "$mb" HEAD)
+    touches() { [ "$full" = 1 ] || grep -qE "$1" <<< "$changed"; }
+    step() {
+        local name=$1; shift
+        echo "=== step $name: $*" | tee -a "$log"
+        if ! bash -euo pipefail -c "$*" 2>&1 | tee -a "$log"; then echo "=== FAIL $name" | tee -a "$log"; exit 1; fi
+        echo "=== ok $name" | tee -a "$log"
+    }
+    skip() { echo "=== skip $1: no matching change since ${mb:0:8} (full=1 forces)" | tee -a "$log"; }
+    step purity 'just purity'
+    step setup 'just setup'
+    step check-portal 'just check'
+    step verify-othala 'just build'
+    if touches '^(rust/|primitives/|mise\.toml$|\.gitlab-ci\.yml$|\.gitlab/rust\.yml$)'; then
+        step gate 'cd rust && mise x -- just gate'
+    else skip gate; fi
+    branch=$(git rev-parse --abbrev-ref HEAD)
+    if [[ $branch == item/* ]]; then step check-ownership "cd rust && mise x -- just own-base $branch"; fi
+    # heavy tier, schedule-only in CI: the mutation floors for each crate whose src changed (mutants-changed picks them)
+    if touches '^(rust/|mise\.toml$)'; then
+        step mutants-changed 'cd rust && mise x -- just mutants-changed'
+    else skip mutants-changed; fi
+    if touches '^(portal/|e2e/|deploy/|kratos/|hydra/)'; then
+        step e2e 'just e2e'
+    else skip e2e; fi
+    [ "$(git rev-parse HEAD)" = "$sha" ] || { echo "preflight: HEAD moved during the run" | tee -a "$log"; exit 1; }
+    echo "PREFLIGHT PASS $sha" | tee -a "$log"
+
 # production bundle
 build:
     cd portal && npm run build
@@ -45,6 +86,7 @@ dev:
 # the purity gate, then bash -n over every tracked shell script
 purity:
     bash scripts/check-purity.sh
+    bash scripts/check-ci-parity.sh
     bash scripts/check-shell.sh
 
 # the full stack from this working tree: build both images locally, then run the e2e harness

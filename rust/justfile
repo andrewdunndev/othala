@@ -102,6 +102,13 @@ vectors:
 own item:
     ../primitives/own.sh {{item}}
 
+# CI's ownership check: the same as `own`, run from the merge base's own.sh and queue so a branch edit to either has no effect; takes the branch name (item/<id>) or the bare id
+own-base item:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base=$(git merge-base origin/main HEAD)
+    git show "$base:primitives/own.sh" | bash -s -- "$(sed 's|^item/||' <<< '{{item}}')"
+
 # one line per oracle row, then per-milestone totals
 score:
     ../primitives/score.sh
