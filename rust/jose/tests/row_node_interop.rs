@@ -467,14 +467,21 @@ fn change(token: &str, index: usize, f: impl FnOnce(&mut Vec<u8>)) -> Result<Str
     Ok(parts.join("."))
 }
 
+/// One bit of the byte at `at` changed; nothing when there is no such byte (a caller asserts the token differs).
+fn xor_at(bytes: &mut [u8], at: usize) {
+    if let Some(byte) = bytes.get_mut(at) {
+        *byte ^= 1;
+    }
+}
+
 fn flip_tag(token: &str) -> Result<String, Fail> {
-    change(token, 4, |b| b[0] ^= 1)
+    change(token, 4, |b| xor_at(b, 0))
 }
 
 fn flip_ciphertext(token: &str) -> Result<String, Fail> {
     change(token, 3, |b| {
         let at = b.len() / 2;
-        b[at] ^= 1;
+        xor_at(b, at);
     })
 }
 
