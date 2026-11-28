@@ -1,16 +1,38 @@
 //! The strict CBOR reader (R1 to R3, R-n).
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "read by the authenticator data parser, webauthn-04"
-    )
-)]
 use alloc::vec::Vec;
 use core::str;
 
 use crate::error::{Error, ErrorKind};
 use crate::{MAX_CBOR_DEPTH, MAX_CBOR_ITEMS};
+
+//= https://www.rfc-editor.org/rfc/rfc8949#section-3
+//= type=exception
+//= reason=this crate only decodes CBOR and holds no encoder
+//# An encoder MUST produce only well-formed encoded data items.
+//= https://www.rfc-editor.org/rfc/rfc8949#section-3.3
+//= type=exception
+//= reason=this crate only decodes CBOR and holds no encoder; the decoder refuses every simple value but false, true and null
+//# An encoder MUST NOT issue two-byte sequences that start with 0xf8 (major type 7, additional information 24) and continue with a byte less than 0x20 (32 decimal).
+//= https://www.rfc-editor.org/rfc/rfc8949#section-3.4.2
+//= type=exception
+//= reason=tags are not built: major type 6 is refused as malformed, so no tag content is read
+//# The tag content MUST be an unsigned or negative integer (major types 0 and 1) or a floating-point number (major type 7 with additional information 25, 26, or 27).
+//= https://www.rfc-editor.org/rfc/rfc8949#section-3.4.3
+//= type=exception
+//= reason=this decoder understands no tag, so the condition of the sentence never holds
+//# Decoders that understand these tags MUST be able to decode bignums that do have leading zeroes.
+//= https://www.rfc-editor.org/rfc/rfc8949#section-3.4.4
+//= type=exception
+//= reason=tags are not built: major type 6 is refused as malformed, so no decimal fraction is read
+//# The exponent e MUST be represented in an integer of major type 0 or 1, while the mantissa can also be a bignum (Section 3.4.3).
+//= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+//= type=exception
+//= reason=floats are not built: major type 7 with additional information 25 to 27 is refused as malformed
+//# Floating-point values also MUST use the shortest form that preserves the value, e.g., 1.5 is encoded as 0xf93e00 (binary16) and 1000000.5 as 0xfa49742408 (binary32).
+//= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+//= type=exception
+//= reason=house rule: this reader requires the length-first order of section 4.2.3 that CTAP2 canonical CBOR uses (R2), which differs from bytewise lexicographic order whenever encodings differ in length
+//# * The keys in every map MUST be sorted in the bytewise lexicographic order of their deterministic encodings.
 
 /// One decoded CBOR data item, borrowing its strings from the input.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +73,8 @@ pub(crate) fn read(bytes: &[u8], order: Order) -> Result<(Value<'_>, &[u8]), Err
         items: 0,
         order,
     };
+    //= https://www.rfc-editor.org/rfc/rfc8949#section-3
+    //# A decoder MUST NOT return a decoded data item when it encounters input that is not a well-formed encoded CBOR data item (this does not detract from the usefulness of diagnostic and recovery tools that might make available some information from a damaged encoded CBOR data item).
     let value = reader.item(1)?;
     Ok((value, reader.rest))
 }
@@ -85,16 +109,30 @@ impl<'a> Reader<'a> {
             .take(width)?
             .iter()
             .fold(0, |n, b| (n << 8) + u64::from(*b));
+        //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+        //# * Preferred serialization MUST be used.
+        //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+        //# In particular, this means that arguments (see Section 3) for integers, lengths in major types 2 through 5, and tags MUST be as short as possible, for instance:
         if n < least { Err(malformed()) } else { Ok(n) }
     }
 
     fn argument(&mut self, info: u8) -> Result<u64, Error> {
         match info {
             0..=23 => Ok(u64::from(info)),
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+            //# - 0 to 23 and -1 to -24 MUST be expressed in the same byte as the major type;
             24 => self.number(1, 24),
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+            //# - 24 to 255 and -25 to -256 MUST be expressed only with an additional uint8_t;
             25 => self.number(2, 0x100),
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+            //# - 256 to 65535 and -257 to -65536 MUST be expressed only with an additional uint16_t;
             26 => self.number(4, 0x1_0000),
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+            //# - 65536 to 4294967295 and -65537 to -4294967296 MUST be expressed only with an additional uint32_t.
             27 => self.number(8, 0x1_0000_0000),
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.1
+            //# * Indefinite-length items MUST NOT appear.
             _ => Err(malformed()),
         }
     }
@@ -168,6 +206,15 @@ impl<'a> Reader<'a> {
             let encoded = before
                 .get(..before.len() - self.rest.len())
                 .ok_or_else(malformed)?;
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-4.2.3
+            //# A CBOR encoding satisfies the "length-first core deterministic encoding requirements" if it satisfies the core deterministic encoding requirements except that the keys in every map MUST be sorted such that:
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-5.6
+            //# A CBOR-based protocol MUST define what to do when a receiving application sees multiple identical keys in a map.
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-5.6
+            //# The resulting rule in the protocol MUST respect the CBOR data model: it cannot prescribe a specific handling of the entries with the identical keys, except that it might have a rule that having identical keys in a map indicates a malformed map and that the decoder has to stop with an error.
+            //= https://www.rfc-editor.org/rfc/rfc8949#section-5.6
+            //# Thus, a CBOR-based protocol MUST NOT specify that changing the key/value pair order in a map changes the semantics, except to specify that some orders are disallowed, for example, where they would not meet the requirements of a deterministic encoding (Section 4.2).
+            // house rule (R2): length-first order is the CTAP2 canonical form, so a duplicate is also out of order; a tolerant top map only checks uniqueness
             let fresh = if sorted {
                 (last.len(), last) < (encoded.len(), encoded)
             } else {

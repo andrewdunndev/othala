@@ -7,6 +7,55 @@ use p256::{AffinePoint, Sec1Point};
 use crate::cbor::Value;
 use crate::error::{Error, ErrorKind};
 
+//= https://www.rfc-editor.org/rfc/rfc9052#section-7
+//= type=exception
+//= reason=a credential carries one COSE_Key, never a COSE Key Set, so no set is read
+//# A COSE Key Set MUST have at least one element in the array.
+//= https://www.rfc-editor.org/rfc/rfc9052#section-7
+//= type=exception
+//= reason=a credential carries one COSE_Key, never a COSE Key Set, so no set is read
+//# Each element in a COSE Key Set MUST be processed independently.
+//= https://www.rfc-editor.org/rfc/rfc9052#section-7.1
+//= type=exception
+//= reason=which key types and algorithms are trusted is the caller policy over the credential algorithms it offers, outside this reader, which refuses every pair but the one built
+//# The key type MUST be included as part of the trust-decision process.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-2.1
+//= type=exception
+//= reason=this crate verifies signatures and never creates one
+//# * If the "key_ops" field is present, it MUST include "sign" when creating an ECDSA signature.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-2.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses
+//# * The "kty" field MUST be present, and it MUST be "OKP" (Octet Key Pair).
+//= https://www.rfc-editor.org/rfc/rfc9053#section-2.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses
+//# * The "crv" field MUST be present, and it MUST be a curve defined for this signature algorithm.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-2.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses
+//# * If the "alg" field is present, it MUST match "EdDSA".
+//= https://www.rfc-editor.org/rfc/rfc9053#section-2.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses, and this crate never signs
+//# * If the "key_ops" field is present, it MUST include "sign" when creating an EdDSA signature.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-2.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses
+//# * If the "key_ops" field is present, it MUST include "verify" when verifying an EdDSA signature.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-7.1.1
+//= type=exception
+//= reason=this crate reads public keys only; a private key is never parsed and a "d" label is ignored as an unknown one
+//# For private keys, it is REQUIRED that "crv" and "d" be present in the structure.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-7.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses
+//# For public keys, it is REQUIRED that "crv" and "x" be present in the structure.
+//= https://www.rfc-editor.org/rfc/rfc9053#section-7.2
+//= type=exception
+//= reason=EdDSA and OKP keys are unbuilt until webauthn-08; no key of them parses; and private keys are never parsed
+//# For private keys, it is REQUIRED that "crv" and "d" be present in the structure.
+
 /// A COSE algorithm; only `Es256` is verified so far.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -44,15 +93,42 @@ pub(crate) enum CoseKey {
 }
 
 impl CoseKey {
-    /// Reads a COSE_Key map: `kty` and `alg` first (RFC 9052 7.1), a pair not built is `Algorithm`, and only then the labels `kty` defines (RFC 9053 7.1); unknown labels are ignored, a defined label of the wrong type is `Malformed`.
+    /// Reads a COSE_Key map: `kty` and `alg` first (RFC 9052 7.1), a pair not built is `Algorithm`, and only then `key_ops` (which, when present, must include `verify`, RFC 9053 2.1) and the labels `kty` defines (RFC 9053 7.1); unknown labels are ignored, a defined label of the wrong type is `Malformed`.
     pub(crate) fn parse(value: &Value<'_>) -> Result<Self, Error> {
         let Value::Map(entries) = value else {
             return Err(malformed());
         };
+        //= https://www.rfc-editor.org/rfc/rfc9052#section-7.1
+        //# This parameter MUST be present in a key object.
         let kty = integer(member(entries, &Value::Unsigned(1)).ok_or_else(malformed)?)?;
+        // `alg` is optional in COSE_Key, but a WebAuthn credential key always names it (L3 5.8.5, R5)
         let alg = integer(member(entries, &Value::Unsigned(3)).ok_or_else(malformed)?)?;
+        //= https://www.rfc-editor.org/rfc/rfc9052#section-7.1
+        //# Implementations MUST verify that the key type is appropriate for the algorithm being processed.
+        //= https://www.rfc-editor.org/rfc/rfc9052#section-7.1
+        //# If this parameter is present in the key structure, the application MUST verify that this algorithm matches the algorithm for which the key is being used.
+        //= https://www.rfc-editor.org/rfc/rfc9052#section-7.1
+        //# If the algorithms do not match, then this key object MUST NOT be used to perform the cryptographic operation.
+        //= https://www.rfc-editor.org/rfc/rfc9053#section-2.1
+        //# * The "kty" field MUST be present, and it MUST be "EC2".
+        //= https://www.rfc-editor.org/rfc/rfc9053#section-2.1
+        //# * If the "alg" field is present, it MUST match the ECDSA signature algorithm being used.
         if (kty, alg) != (2, -7) {
             return Err(Error::new(ErrorKind::Algorithm));
+        }
+        //= https://www.rfc-editor.org/rfc/rfc9053#section-2.1
+        //# * If the "key_ops" field is present, it MUST include "verify" when verifying an ECDSA signature.
+        if let Some(ops) = member(entries, &Value::Unsigned(4)) {
+            let Value::Array(ops) = ops else {
+                return Err(malformed());
+            };
+            // key operation 2 is `verify`, by number or by name (RFC 9052 table 5)
+            if !ops
+                .iter()
+                .any(|op| matches!(op, Value::Unsigned(2) | Value::Text("verify")))
+            {
+                return Err(malformed());
+            }
         }
         let crv = member(entries, &Value::Negative(0))
             .map(integer)
@@ -63,9 +139,15 @@ impl CoseKey {
         let y = member(entries, &Value::Negative(2))
             .map(bytes)
             .transpose()?;
+        //= https://www.rfc-editor.org/rfc/rfc9053#section-7.1
+        //# Applications MUST check that the curve and the key type are consistent and reject a key if they are not.
+        //= https://www.rfc-editor.org/rfc/rfc9053#section-7.1.1
+        //# For public keys, it is REQUIRED that "crv", "x", and "y" be present in the structure.
         let (Some(1), Some(x), Some(y)) = (crv, x, y) else {
             return Err(malformed());
         };
+        //= https://www.rfc-editor.org/rfc/rfc9053#section-7.1.1
+        //# Leading-zero octets MUST be preserved.
         let x: [u8; 32] = x.try_into().map_err(|_| malformed())?;
         let y: [u8; 32] = y.try_into().map_err(|_| malformed())?;
         let point = Sec1Point::from_affine_coordinates(&x.into(), &y.into(), false);
