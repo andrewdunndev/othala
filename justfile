@@ -29,6 +29,7 @@ test:
 check: node-guard
     cd portal && npm run check
     portal/node_modules/.bin/tsc --noEmit -p e2e
+    cd site && node_modules/.bin/astro sync
     portal/node_modules/.bin/tsc --noEmit -p site
     cd portal && npm test
     cd portal && npm run lint:manifests
