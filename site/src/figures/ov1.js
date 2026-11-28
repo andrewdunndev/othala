@@ -14,8 +14,7 @@ export default (mount, kit) => {
   f.part(376, 368, 136, 48, 'OIDC apps');
   f.part(536, 368, 160, 48, 'forward-auth apps');
   f.flow([[160, 96], [336, 96], [336, 136], [368, 136]]); f.note(176, 88, 'admin listener');
-  f.note(376, 92, 'the only caller of');
-  f.note(376, 108, 'the admin APIs');
+  f.note(356, 236, 'only admin-API caller');
   f.flow([[160, 256], [208, 256]]);
   f.flow([[304, 232], [304, 152], [368, 152]]); f.note(296, 208, 'allow or deny?', { anchor: 'end' });
   f.flow([[496, 136], [520, 136], [520, 80], [544, 80]]);
