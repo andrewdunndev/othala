@@ -1,4 +1,4 @@
-// The second Node half of the jose interop (rust/jose/tests/row_node_interop.rs drives it):
+// The second Node half of the jose interop (jose/tests/row_node_interop.rs drives it, keys in ext-keys.json beside it):
 // `node ext.mjs <issue|verify|jwe-issue|jwe-open> <ext-keys.json> [< bundle.json]`.
 // No npm packages, and no jose source read. issue and verify are node.mjs's JWS protocol for the sizes it lacks (ES512,
 // PS384, PS512). jwe-issue and jwe-open are compact JWE written from RFC 7516 5.1 and 5.2 and RFC 7518 sections 4 and 5:

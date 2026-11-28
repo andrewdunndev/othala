@@ -8,7 +8,7 @@
 //!
 //! Two Node halves run: `node.mjs` (JWS: RS256, PS256, ES256, ES384, EdDSA, HS256) and `ext.mjs` (JWS sizes `node.mjs`
 //! lacks: ES512, PS384, PS512; and compact JWE, both directions), with `ext-keys.json` for its keys. `INTEROP_NODE_EXT`
-//! names another `ext.mjs`. The second half is a second file because SOURCES.toml pins the first one's bytes.
+//! names another `ext.mjs`. The second half lives under tests/node_ext because SOURCES.toml pins the first one's bytes and lists every file of vectors/.
 #![cfg(all(feature = "rsa-sign", feature = "rsa-decrypt", feature = "es512"))]
 
 mod common_jwe;
@@ -57,15 +57,9 @@ const CORE: Half = Half {
 
 const EXT: Half = Half {
     env: "INTEROP_NODE_EXT",
-    script: concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../vectors/node-interop/ext.mjs"
-    ),
-    keys_path: concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../vectors/node-interop/ext-keys.json"
-    ),
-    keys: include_str!("../../vectors/node-interop/ext-keys.json"),
+    script: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/node_ext/ext.mjs"),
+    keys_path: concat!(env!("CARGO_MANIFEST_DIR"), "/tests/node_ext/ext-keys.json"),
+    keys: include_str!("node_ext/ext-keys.json"),
     section: Some("jws"),
     algs: &["ES512", "PS384", "PS512"],
 };
