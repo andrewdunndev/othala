@@ -1,91 +1,62 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import FolioLayout from '@dunn.dev/reference/folio-site/FolioLayout.astro';
+import mark from '../mark.svg?raw';
+import '../styles/site.css';
 import { readFileSync } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { sections, docLinkMap, type SectionPage } from '../lib/sections';
-import { renderMarkdown, cardBlurb, anchorHeadings } from '../lib/render';
-
-type IndexProps = {
-  kind: 'index';
-  label: string;
-  lede: string;
-  cards: { href: string; label: string; blurb: string; external?: boolean }[];
-};
-type DocProps = {
-  kind: 'doc';
-  label: string;
-  sectionHref: string;
-  sectionLabel: string;
-  html: string;
-  headings: { slug: string; text: string }[];
-};
+import { resolve } from 'node:path';
+import { guides, lede, site, docLinkMap } from '../lib/sections';
+import { renderMarkdown } from '../lib/render';
 
 export function getStaticPaths() {
-  const contentRoot = resolve(process.cwd(), 'src/content/docs');
+  const root = resolve(process.cwd(), 'src/content/docs');
   const map = docLinkMap();
-  const paths: { params: { slug: string }; props: IndexProps | DocProps }[] = [];
-
-  for (const section of sections) {
-    const leaves = section.pages.filter((p: SectionPage) => p.file);
-    const cardPages = section.pages.filter((p: SectionPage) => p.file || p.external);
-
-    paths.push({
-      params: { slug: section.href.replace(/^\/|\/$/g, '') },
-      props: {
-        kind: 'index',
-        label: section.label,
-        lede: section.lede,
-        cards: cardPages.map((p: SectionPage) => ({
-          href: p.href,
-          label: p.label,
-          blurb: p.blurb ?? (p.file ? cardBlurb(readFileSync(join(contentRoot, p.file), 'utf-8')) : ''),
-          external: !!p.external,
-        })),
-      } satisfies IndexProps,
-    });
-
-    for (const p of leaves) {
-      const raw = readFileSync(join(contentRoot, p.file!), 'utf-8');
-      const { html, headings } = anchorHeadings(renderMarkdown(raw, map));
-      paths.push({
-        params: { slug: p.href.replace(/^\/|\/$/g, '') },
-        props: {
-          kind: 'doc',
-          label: p.label,
-          sectionHref: section.href,
-          sectionLabel: section.label,
-          html,
-          headings,
-        } satisfies DocProps,
-      });
-    }
-  }
-  return paths;
+  return [
+    { params: { slug: 'guides' }, props: { index: true } },
+    ...guides.map(g => ({
+      params: { slug: g.href.replace(/^\/|\/$/g, '') },
+      props: { index: false, label: g.label, html: renderMarkdown(readFileSync(resolve(root, g.file), 'utf-8'), map) },
+    })),
+  ];
 }
 
-const props = Astro.props as IndexProps | DocProps;
+const { index, label, html } = Astro.props;
+const h1 = html?.match(/<h1[^>]*>(.*?)<\/h1>/s)?.[1] ?? label;
+const body = (html ?? '').replace(/<h1[^>]*>.*?<\/h1>\s*/s, '');
+const at = body.search(/<h2 /);
+const intro = at < 0 ? body : body.slice(0, at);
+const sections = at < 0 ? [] : body.slice(at).split(/(?=<h2 )/).map(s => {
+  const m = s.match(/^(<h2[^>]*>.*?<\/h2>)(.*)$/s) ?? [];
+  return { head: m[1] ?? '', body: m[2] ?? '' };
+});
 ---
-{props.kind === 'index' ? (
-  <Layout title={props.label} description={props.lede}>
-    <header class="page-header">
-      <p class="page-eyebrow">Othala</p>
-      <h1 class="page-title">{props.label}</h1>
-      <p class="page-lede">{props.lede}</p>
-    </header>
-    <section class="section">
-      <div class="tile-grid">
-        {props.cards.map(c => (
-          <a href={c.href} class="tile" rel={c.external ? 'external' : undefined}>
-            <h2 class="tile-headline">{c.label}{c.external ? ' ↗' : ''}</h2>
-            <p class="tile-prose">{c.blurb}</p>
-          </a>
-        ))}
-      </div>
-    </section>
-  </Layout>
-) : (
-  <Layout title={props.label} headings={props.headings}>
-    <a href={props.sectionHref} class="page-eyebrow page-eyebrow-link">← {props.sectionLabel}</a>
-    <article set:html={props.html} />
-  </Layout>
-)}
+<FolioLayout {...site} mark={mark} title={index ? 'Guides' : label} description={lede}>
+  <div class="wrap page">
+    {index ? (
+      <>
+        <header class="page-head">
+          <h1 class="page-title">Guides</h1>
+          <p class="deck">{lede}</p>
+        </header>
+        <ul class="next">
+          {guides.map(g => <li><a href={g.href}>{g.label}</a></li>)}
+        </ul>
+      </>
+    ) : (
+      <>
+        <header class="page-head">
+          <p class="folio"><a href="/guides/">← Guides</a></p>
+          <h1 class="page-title" set:html={h1} />
+        </header>
+        <div class="prose">
+          {intro.trim() && <div class="cols"><Fragment set:html={intro} /></div>}
+          {sections.map(s => (
+            <section class="proc">
+              <Fragment set:html={s.head} />
+              <div class="proc-body cols"><Fragment set:html={s.body} /></div>
+            </section>
+          ))}
+        </div>
+      </>
+    )}
+  </div>
+</FolioLayout>
