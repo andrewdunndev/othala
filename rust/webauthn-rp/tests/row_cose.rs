@@ -219,16 +219,42 @@ fn crv_x_and_y_are_each_required() {
 //# Leading-zero octets MUST be preserved.
 #[test]
 fn coordinates_are_exactly_32_octets() {
-    // a coordinate with its first octet stripped (as a leading zero octet would be), empty, or padded past 32 octets is not read
-    for (label, value) in [(1, &X[1..]), (2, &Y[1..]), (1, &X[..0]), (2, &Y[..0])] {
-        assert_eq!(
-            parse(with(es256(), Value::Negative(label), Value::Bytes(value))),
-            Err(ErrorKind::Malformed),
-            "label -{}",
-            label + 1
-        );
-    }
-    let padded = [&[0][..], &X].concat();
+    use p256::elliptic_curve::sec1::ToSec1Point;
+    // the first multiple of the base point whose x begins with a zero octet: a valid key whose coordinate loses an octet if the zero is dropped
+    let (x, y) = (1u16..4096)
+        .find_map(|k| {
+            let mut scalar = [0u8; 32];
+            scalar[30..].copy_from_slice(&k.to_be_bytes());
+            let sec1 = p256::SecretKey::from_slice(&scalar)
+                .ok()?
+                .public_key()
+                .to_sec1_point(false);
+            let x: [u8; 32] = sec1.x()?.as_slice().try_into().ok()?;
+            let y: [u8; 32] = sec1.y()?.as_slice().try_into().ok()?;
+            (x[0] == 0).then_some((x, y))
+        })
+        .expect("a point with a leading zero octet in x is among the first 4095 multiples");
+    let full = |x: &'static [u8], y: &'static [u8]| {
+        parse(with(
+            with(es256(), Value::Negative(1), Value::Bytes(x)),
+            Value::Negative(2),
+            Value::Bytes(y),
+        ))
+    };
+    let (x, y) = (&*Vec::leak(x.to_vec()), &*Vec::leak(y.to_vec()));
+    // control: the 32 octets, zero included, are read as that key
+    assert_eq!(
+        full(x, y),
+        Ok(CoseKey::Es256 {
+            x: x.try_into().unwrap_or([0; 32]),
+            y: y.try_into().unwrap_or([0; 32])
+        })
+    );
+    // the same x with its zero octet stripped is on the curve once padded, yet it is refused: it is 31 octets
+    assert_eq!(full(&x[1..], y), Err(ErrorKind::Malformed));
+    // empty, or padded past 32 octets, is refused too
+    assert_eq!(full(&x[..0], y), Err(ErrorKind::Malformed));
+    let padded = [&[0][..], x].concat();
     assert_eq!(
         parse(with(es256(), Value::Negative(1), Value::Bytes(&padded))),
         Err(ErrorKind::Malformed)
