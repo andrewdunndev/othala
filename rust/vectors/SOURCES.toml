@@ -431,6 +431,20 @@ files = [
 [wanted]
 purpose = "Attestation interop long tail: real-device registrations that break strict verifiers"
 
+[source."oidc-core"]
+url = "https://openid.net/specs/openid-connect-core-1_0.html"
+revision = "OpenID Connect Core 1.0 incorporating errata set 2, December 15, 2023, appendix A (text file as published in gitlab.com/openid/conformance-suite library/specs/openid at 7808858bb274ebcb440fd7ef5a07c8e0220d34b0)"
+retrieved = "2026-11-28"
+licence = "OpenID Foundation copyright (c) 2023; the spec's Appendix C Notices grant a royalty-free licence to reproduce and implement it, on condition of attribution to the OIDF as the source and no implied endorsement"
+feeds = ["jose", "oidc-provider"]
+notes = "The spec text is committed whole and unmodified (sha256 aa28dd92cb104bd5928123fd51a2e0ab1070cc4b7846b82520004b2c1bfbf25e) so the extraction reproduces offline; tools/extract_oidc_core.py refuses any other text. key.json is the A.7 RSA JWK (kid 1e9gdk7; the examples' key, A.7 in this edition) and id-tokens.json the four example ID Tokens A.2, A.3, A.4 and A.6 with the Claims, access_token, code, at_hash and c_hash the spec prints (A.1 and A.5 carry no ID Token); cases counts those tokens plus the one key. Core 3.1.3.6, 3.2.2.9 and 3.3.2.11 define at_hash and c_hash. The example exp (1311281970) is long past; consumers verify at an explicit time. vectors/justfile oidc-core reproduces both files from the text and proves the extractor refuses an altered text."
+cases = 5
+files = [
+  { path = "oidc-core/openid-connect-core-1_0-errata2.txt", sha256 = "aa28dd92cb104bd5928123fd51a2e0ab1070cc4b7846b82520004b2c1bfbf25e", cases = 0 },
+  { path = "oidc-core/key.json", sha256 = "e880f1b415b57ddf7e7d60f64774f320b3ef1c572ed6215883d2645b70ab639f", cases = 1 },
+  { path = "oidc-core/id-tokens.json", sha256 = "e4c58b0c6200286f6c39f234703fb5dd0ba4491c9b92774af0010b0fa80ac979", cases = 4 },
+]
+
 [[wanted.item]]
 need = "Apple anonymous attestation x5c chain from a current OS (leaf key-usage handling)"
 feeds = ["webauthn-rp"]

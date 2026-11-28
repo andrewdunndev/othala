@@ -32,7 +32,25 @@ webauthn-ext-verify:
     [ "$(grep -c '^FAIL' <<< "$out")" = 1 ] && grep -q '^FAIL chains#ecdsa-sha1-leaf: expected Unanchored, found link 0 signature fails' <<< "$out" || { echo "sha1 plant caught wrongly: $out"; exit 1; }
     echo "webauthn-ext: ok (plants fail as tpm-alg-key-mismatch and a bad SHA-1 link)"
 
-# run as `just --justfile rust/vectors/justfile check`, offline; the vector gate: every derive script reproduces its committed files, SOURCES.toml's hashes and counts match the files, every WebAuthn step or section cited exists and each quoted passage is in its step (tools/check_vectors.py), then webauthn-ext-verify
+# run as `just --justfile rust/vectors/justfile oidc-core`; the oracle gate for oidc-core: the committed key.json and id-tokens.json equal a fresh extraction from the committed spec text, no other file sits in oidc-core/, and the extractor refuses a spec text with one byte changed
+oidc-core:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+    spec=oidc-core/openid-connect-core-1_0-errata2.txt
+    python3 -I tools/extract_oidc_core.py "$spec" "$t/out"
+    for f in key.json id-tokens.json; do
+        cmp -s "$t/out/$f" "oidc-core/$f" || { echo "stale: oidc-core/$f differs from a fresh extraction"; exit 1; }
+    done
+    [ "$(ls oidc-core | wc -l)" = 3 ] || { echo "oidc-core holds a file the extractor does not write"; exit 1; }
+    # a one-byte change of the text is refused, by its pinned sha256
+    cp "$spec" "$t/edited.txt"; printf 'x' | dd of="$t/edited.txt" bs=1 seek=9000 conv=notrunc status=none
+    if out=$(python3 -I tools/extract_oidc_core.py "$t/edited.txt" "$t/bad" 2>&1); then echo "edited spec text not refused"; exit 1; fi
+    grep -q 'not the pinned aa28dd92' <<< "$out" || { echo "edited spec text refused for the wrong reason: $out"; exit 1; }
+    echo "oidc-core: ok (key.json and id-tokens.json reproduce; an edited text is refused)"
+
+# run as `just --justfile rust/vectors/justfile check`, offline; the vector gate: every derive script reproduces its committed files, SOURCES.toml's hashes and counts match the files, every WebAuthn step or section cited exists and each quoted passage is in its step (tools/check_vectors.py), then oidc-core and webauthn-ext-verify
 check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -40,4 +58,5 @@ check:
     command -v python3 > /dev/null || { echo 'vectors: python3 is not on PATH'; exit 1; }
     command -v node > /dev/null || { echo 'vectors: node is not on PATH; mise.toml pins it, so run under `mise x --`'; exit 1; }
     python3 -I tools/check_vectors.py .
+    "{{ just_executable() }}" --justfile "{{ justfile() }}" oidc-core
     "{{ just_executable() }}" --justfile "{{ justfile() }}" webauthn-ext-verify
