@@ -2,7 +2,7 @@
 // writes owner-only files, keeps the last good render on refusal, refuses retired or unknown names, and gen-secrets
 // mints every secret it can. Assertions name variables only, so no secret value reaches the test log.
 
-import { afterAll, test } from 'vitest';
+import { afterAll, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,10 @@ import { check, courierDefaults, generateSecrets, render, renderTemplate, SECRET
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const portal = fileURLToPath(new URL('../', import.meta.url));
+// These tests run the real config CLI in a child process (cold node + tsx transform, ~1-2s idle, many times that on a
+// loaded host), so this file's per-test timeout is raised here, not in the global config.
+vi.setConfig({ testTimeout: 60_000 });
+const TSX_LOADER = join(portal, 'node_modules/tsx/dist/loader.mjs');
 
 const VALUES = {
   OTHALA_PUBLIC_URL: 'https://auth.example.org',
@@ -231,7 +235,7 @@ test('a render empties each tree in place, so a tree can be a mount point', () =
 });
 
 const cli = (args, env) =>
-  spawnSync(join(portal, 'node_modules/.bin/tsx'), [join(portal, 'src/server/config-cli.ts'), ...args], {
+  spawnSync(process.execPath, ['--import', TSX_LOADER, join(portal, 'src/server/config-cli.ts'), ...args], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, ...env },
     encoding: 'utf8',
   });

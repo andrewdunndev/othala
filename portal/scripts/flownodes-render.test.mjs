@@ -1,9 +1,13 @@
 // Invariant: FlowNodes renders Kratos flow nodes equivalently to the reference output.
 
-import { test, beforeAll, afterAll } from 'vitest';
+import { test, beforeAll, afterAll, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { getViteConfig } from 'astro/config';
 import { createServer } from 'vite';
+
+// ws: false keeps Vite from binding its fixed HMR websocket port (24678), which parallel files collide on. beforeAll starts a real Vite dev server and compiles Astro components cold; that exceeds the 10s default hook limit on a
+// loaded host, so this file raises its own limits (the global config stays at the defaults).
+vi.setConfig({ hookTimeout: 60_000, testTimeout: 30_000 });
 
 let server;
 let AstroContainer;
@@ -16,7 +20,7 @@ beforeAll(async () => {
   });
   server = await createServer({
     ...inline,
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     appType: 'custom',
     logLevel: 'silent',
   });
