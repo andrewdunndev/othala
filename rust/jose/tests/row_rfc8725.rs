@@ -1,4 +1,4 @@
-//! RFC 8725 practices on the compact JWS (CONTRACT R4, R5, R9 to R12, R14).
+//! RFC 8725 practices on the compact JWS (CONTRACT R4, R9 to R12, R14; RFC 7515 4.1.1 for a missing `alg`).
 mod common;
 
 use base::b64url_encode;
