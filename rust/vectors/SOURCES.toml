@@ -383,6 +383,19 @@ files = [
   { path = "jose-derived/thumbprint.json", sha256 = "40ee2e96df446ba3a49185222f9dd77d5eaaeba1b47842b7370cf4b5aa7fd11a", cases = 7 },
 ]
 
+[source."node-interop"]
+url = "https://www.rfc-editor.org/rfc/rfc7520.txt"
+revision = "keys from RFC 7520 (the RSA key and the P-384 key), RFC 7518 appendix C (P-256), RFC 8037 appendix A (Ed25519) and the HMAC key of RFC 7515 A.1; the same values as sources rfc7520-jwk, rfc7518, rfc8037 and rfc7515"
+retrieved = "2026-11-28"
+licence = "MIT OR Apache-2.0 (our own files; key values from the RFCs, IETF Trust)"
+feeds = ["jose"]
+notes = "The oracle of jose's black-box interop with Node crypto (jose CONTRACT R68, `just interop-jose`): keys.json is the six committed test keys, never generated; node.mjs is the Node half, node:crypto only, which reads no jose source (ruling R-b). Not a vector file with cases: `cases` is the six keys."
+cases = 6
+files = [
+  { path = "node-interop/keys.json", sha256 = "04619f68158429108421f539485cf3ae66dd8a6a4f5cc3a85767da6728a5858a", cases = 6 },
+  { path = "node-interop/node.mjs", sha256 = "33a95b5bd7c050a012faf3556a75f1364139dc154d7d1c0d95f6bf403bb1fde1", cases = 0 },
+]
+
 [source."factor-derived"]
 url = "https://www.rfc-editor.org/rfc/rfc6238.txt"
 revision = "RFC 6238 4.2, 5.2 and appendix B; RFC 4226 5.3, 7.2, 7.4, appendices D and E.4; seeds from sources rfc4226 and rfc6238"
