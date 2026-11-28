@@ -97,12 +97,12 @@ spec-extract dir:
     done
     echo "spec-extract: $(ls spec/rfc*.json | wc -l) files equal a fresh extraction"
 
-# black-box interop with Node's crypto, both directions (jose CONTRACT R68): every token jose issues (RS256, PS256, ES256, ES384, EdDSA, HS256) verifies in node:crypto, every token Node issues verifies in jose, a token with one signature character changed is refused on each side (jose: BadSignature) and a wrong kid finds no key in Node; the Node half is vectors/node-interop/node.mjs and reads no jose source. INTEROP_NODE names another Node half, so a seeded fault in a copy of it is provable
+# black-box interop with Node's crypto, both directions (jose CONTRACT R68): every token jose issues (RS256, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, HS256) verifies in node:crypto, every token Node issues verifies in jose, and the same both ways for compact JWE over 102 alg/enc pairs (dir, AES-KW, AES-GCMKW, ECDH-ES(+KW), RSA-OAEP(-256) under the six content algorithms; the features are rsa-sign, rsa-decrypt and es512), a token with one signature character changed is refused on each side (jose: BadSignature) and a wrong kid finds no key in Node; the Node halves are vectors/node-interop/node.mjs (JWS, bytes pinned by SOURCES.toml) and ext.mjs (the added JWS sizes and the JWE) and read no jose source. INTEROP_NODE and INTEROP_NODE_EXT name other Node halves, so a seeded fault in a copy of either is provable
 interop-jose: (tool-pins)
     #!/usr/bin/env bash
     set -euo pipefail
     command -v node > /dev/null || { echo 'interop-jose: node is not on PATH; mise.toml pins it, so run under `mise x --`'; exit 1; }
-    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" cargo test -q -p jose --features rsa-sign --test row_node_interop -- --ignored
+    CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" cargo test -q -p jose --features rsa-sign,rsa-decrypt,es512 --test row_node_interop -- --ignored
 
 # the vector oracle's gate, offline: every derive script reproduces its committed files, SOURCES.toml's hashes and counts match, every WebAuthn step or section a vector cites exists and each quoted passage is in its step, and webauthn-ext passes (rust/vectors/justfile check)
 vectors:
