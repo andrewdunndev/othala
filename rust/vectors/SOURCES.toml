@@ -379,7 +379,7 @@ files = [
   { path = "jose-derived/jwe-header.json", sha256 = "130f64d8e50cd241061829315e5347b0affe37f1bdf52ed23ad80cf0969cd375", cases = 13 },
   { path = "jose-derived/jwks.json", sha256 = "c3630f365f2430dfa35d2c1a46d7dbad5c8f121fbee4d39f276b4b4be4febaa2", cases = 13 },
   { path = "jose-derived/keys.json", sha256 = "81217c7662d714393b7e06789c69ca9ca7679af2e1dbbaf10e9b47771e2363cd", cases = 42 },
-  { path = "jose-derived/limits.json", sha256 = "68f727a22c03c2db3384e02f878b99855ef58180f74132897dfb43540e8e2748", cases = 8 },
+  { path = "jose-derived/limits.json", sha256 = "4461fe6ee021361db946c782ba6b2d5a6a0fa7b5961cdd01c69f2187dbb96b7f", cases = 8 },
   { path = "jose-derived/thumbprint.json", sha256 = "40ee2e96df446ba3a49185222f9dd77d5eaaeba1b47842b7370cf4b5aa7fd11a", cases = 7 },
 ]
 
