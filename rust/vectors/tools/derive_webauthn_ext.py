@@ -22,6 +22,20 @@ b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 sha = lambda b: hashlib.sha256(b).digest()
 UP, UV, BE, BS, AT, ED = 0x01, 0x04, 0x08, 0x10, 0x40, 0x80
 RP, ORIGIN = "example.org", "https://example.org"
+
+# the bounds this oracle states: house constants of the webauthn-rp crate (the specs name no number), each printed in
+# rust/webauthn-rp/public-api.txt; check_vectors.py reads this literal and fails when a value differs from that file or
+# when a committed case names a bound stated nowhere
+BOUNDS = {
+    "webauthn_rp::MAX_APP_ID": 2048, "webauthn_rp::MAX_ATTESTATION_OBJECT": 65536, "webauthn_rp::MAX_AUTHENTICATOR_DATA": 16384,
+    "webauthn_rp::MAX_CBOR_DEPTH": 16, "webauthn_rp::MAX_CBOR_ITEMS": 1024, "webauthn_rp::MAX_CERTIFICATE": 8192,
+    "webauthn_rp::MAX_CLIENT_DATA_DEPTH": 8, "webauthn_rp::MAX_CLIENT_DATA_JSON": 16384, "webauthn_rp::MAX_LARGE_BLOB": 65536,
+    "webauthn_rp::MAX_LISTED_CREDENTIALS": 64, "webauthn_rp::MAX_NAME": 256, "webauthn_rp::MAX_ORIGINS": 32,
+    "webauthn_rp::MAX_PRF_SALT": 256, "webauthn_rp::MAX_RECORD": 8192, "webauthn_rp::MAX_RP_ID": 253,
+    "webauthn_rp::MAX_RSA_BITS": 4096, "webauthn_rp::MAX_SIGNATURE": 1024, "webauthn_rp::MAX_TIMEOUT_SECS": 600,
+    "webauthn_rp::MAX_USER_HANDLE": 64, "webauthn_rp::MAX_X5C": 8,
+}
+B = lambda n: BOUNDS["webauthn_rp::" + n]
 CHALLENGE = b64(sha(b"webauthn-rp-derived challenge"))
 NOW = 1_800_000_000
 OK, NO = {"ok": True}, {"ok": False}
@@ -173,7 +187,7 @@ def cose_cases():
         c("eddsa-valid", "RFC 9053 2.2 and contract R5 (kty 1, crv 6, a 32-byte valid point; the RFC 8032 base point)", build(OKP), {"ok": True, "alg": -8}),
         c("eddsa-rfc8032-key", "RFC 8032 7.1 test 1 public key as a COSE_Key (contract R5)", build(OKP, n2=c_bytes(ED_RFC8032_1)), {"ok": True, "alg": -8}),
         c("rs256-valid", "RFC 8812 2 and contract R5 (kty 3, a 2048-bit n, e 65537)", build(RSA), {"ok": True, "alg": -257}),
-        c("rsa-4096-bit-n", "contract R5 (MAX_RSA_BITS 4096 is accepted; n is an odd 4096-bit integer, not a product of primes)", build(RSA, n1=c_bytes(int_bytes(odd_int("n4096", 4096)))), {"ok": True, "alg": -257}) | {"bound": "webauthn_rp::MAX_RSA_BITS", "excess": 0},
+        c("rsa-4096-bit-n", "contract R5 (MAX_RSA_BITS 4096 is accepted; n is an odd 4096-bit integer, not a product of primes)", build(RSA, n1=c_bytes(int_bytes(odd_int("n4096", B("MAX_RSA_BITS"))))), {"ok": True, "alg": -257}) | {"bound": "webauthn_rp::MAX_RSA_BITS", "excess": 0},
         c("unknown-label-ignored", "contract R5 (unknown labels are ignored)", build(E256, p99=ci(1)), {"ok": True, "alg": -7}),
         c("unknown-text-label-ignored", "contract R5 (unknown labels are ignored); a text label sorts after the integer labels", m(list(E256.items()) + [("extra", ci(1))]).hex(), {"ok": True, "alg": -7}),
         bad("es256-x-31-bytes", "contract R5 (x is 32 bytes)", build(E256, n2=c_bytes(short))),
@@ -202,7 +216,7 @@ def cose_cases():
         bad("eddsa-33-bytes", "contract R5 (a 32-byte point)", build(OKP, n2=c_bytes(ED_B + b"\x00"))),
         bad("eddsa-y-not-reduced", "RFC 8032 5.1.3 (y must be below p; this is y = p, whose encoding is not canonical)", build(OKP, n2=c_bytes((EP).to_bytes(32, "little")))),
         bad("rsa-1024-bit-n", "contract R5 and RFC 8725 3.5 (n below MIN_RSA_BITS, taken as 2048; n is an odd 1024-bit integer)", build(RSA, n1=c_bytes(int_bytes(odd_int("n1024", 1024))))),
-        c("rsa-4097-bit-n", "contract R1 and R5 (n past MAX_RSA_BITS 4096 is TooLarge; the excess is in bits; n is an odd 4097-bit integer)", build(RSA, n1=c_bytes(int_bytes(odd_int("n4097", 4097)))), TOO) | {"bound": "webauthn_rp::MAX_RSA_BITS", "excess": 1, "unbuilt": "webauthn-08"},
+        c("rsa-4097-bit-n", "contract R1 and R5 (n past MAX_RSA_BITS 4096 is TooLarge; the excess is in bits; n is an odd 4097-bit integer)", build(RSA, n1=c_bytes(int_bytes(odd_int("n4097", B("MAX_RSA_BITS") + 1)))), TOO) | {"bound": "webauthn_rp::MAX_RSA_BITS", "excess": 1, "unbuilt": "webauthn-08"},
         bad("rsa-2047-bit-n", "contract R5 (n below MIN_RSA_BITS 2048 by one bit; n is an odd 2047-bit integer)", build(RSA, n1=c_bytes(int_bytes(odd_int("n2047", 2047))))),
         bad("rsa-e-3", "contract R5 (e is 65537)", build(RSA, n2=c_bytes(b"\x03"))),
         bad("rsa-e-65537-padded", "contract R5 (e is 65537; a leading zero byte is not the integer's minimal form)", build(RSA, n2=c_bytes(b"\x00\x01\x00\x01"))),
@@ -593,13 +607,14 @@ def chain_cases():
             certs.append(prev)
         leaf = issue("Derived Long Leaf End", prev, "p256", ca=False)
         return [leaf] + certs[::-1]
-    add(chain("x5c-8-certificates", Wk + "R110 and R1 (MAX_X5C is 8: eight certificates and the anchor are walked)", long_chain(8), [ROOT], ok))
-    add(chain("x5c-9-certificates", Wk + "R110 and R1 (MAX_X5C is 8: a ninth certificate is TooLarge)", long_chain(9), [ROOT], "TooLarge"))
+    add(chain("x5c-8-certificates", Wk + "R110 and R1 (MAX_X5C is 8: eight certificates and the anchor are walked)", long_chain(B("MAX_X5C")), [ROOT], ok))
+    add(chain("x5c-9-certificates", Wk + "R110 and R1 (MAX_X5C is 8: a ninth certificate is TooLarge)", long_chain(B("MAX_X5C") + 1), [ROOT], "TooLarge"))
     return cs
 
 
 # ================================================================ limits.json (R1, R6, R18)
-def sized(cid, op, bound, value, excess, spec, make, expect_ok=None, recipe=None, extra=None):
+def sized(cid, op, bound, excess, spec, make, expect_ok=None, recipe=None, extra=None):
+    value = B(bound)
     data = make(value + excess)
     case = {"id": cid, "op": op, "bound": "webauthn_rp::" + bound, "excess": excess, "spec": spec}
     if isinstance(data, bytes):
@@ -688,55 +703,55 @@ def limit_cases():
     cs = []
     for ex in (0, 1):
         sfx = "at-bound" if ex == 0 else "one-past"
-        cs.append(sized(f"client-data-json-{sfx}", "client_data", "MAX_CLIENT_DATA_JSON", 16384, ex, L + " and R6 (clientDataJSON size; WebAuthn L3 7.2 step 9 \"be the result of running an implementation-specific JSON parser on JSONtext\")", make_client_json,
+        cs.append(sized(f"client-data-json-{sfx}", "client_data", "MAX_CLIENT_DATA_JSON", ex, L + " and R6 (clientDataJSON size; WebAuthn L3 7.2 step 9 \"be the result of running an implementation-specific JSON parser on JSONtext\")", make_client_json,
                         recipe="the members type, challenge, origin and crossOrigin of a webauthn.get clientDataJSON, then a string member `pad` of 'a' bytes, the whole document exactly bound+excess bytes"))
     for kind in ("objects", "arrays"):
         for ex in (0, 1):
             sfx = "at-bound" if ex == 0 else "one-past"
-            cs.append(sized(f"client-data-depth-{kind}-{sfx}", "client_data", "MAX_CLIENT_DATA_DEPTH", 8, ex, L + " and R6 (nesting past MAX_CLIENT_DATA_DEPTH is TooLarge at WebAuthn L3 7.2 step 9 \"be the result of running an implementation-specific JSON parser on JSONtext\"; the top-level object is depth 1)", make_client_depth(kind),
+            cs.append(sized(f"client-data-depth-{kind}-{sfx}", "client_data", "MAX_CLIENT_DATA_DEPTH", ex, L + " and R6 (nesting past MAX_CLIENT_DATA_DEPTH is TooLarge at WebAuthn L3 7.2 step 9 \"be the result of running an implementation-specific JSON parser on JSONtext\"; the top-level object is depth 1)", make_client_depth(kind),
                             recipe=f"a valid webauthn.get clientDataJSON with a member `x` holding nested {kind} so that the deepest container is at depth bound+excess"))
     for ex in (0, 1):
         sfx = "at-bound" if ex == 0 else "one-past"
-        cs.append(sized(f"attestation-object-{sfx}", "attestation_object", "MAX_ATTESTATION_OBJECT", 65536, ex, L + " and R40 (the attestation object's size)", make_att_object,
+        cs.append(sized(f"attestation-object-{sfx}", "attestation_object", "MAX_ATTESTATION_OBJECT", ex, L + " and R40 (the attestation object's size)", make_att_object,
                         recipe="a fmt none attestation object whose attStmt map holds one `pad` entry of zero bytes, the whole object exactly bound+excess bytes (shape only; the none rules are not applied)"))
-        cs.append(sized(f"authenticator-data-{sfx}", "authenticator_data", "MAX_AUTHENTICATOR_DATA", 16384, ex, L + " and R4 (authenticator data's size)", make_authdata,
+        cs.append(sized(f"authenticator-data-{sfx}", "authenticator_data", "MAX_AUTHENTICATOR_DATA", ex, L + " and R4 (authenticator data's size)", make_authdata,
                         recipe="authenticator data of UP|UV|ED whose extensions map holds one `pad` entry of zero bytes, the whole value exactly bound+excess bytes (shape only)"))
-        cs.append(sized(f"cbor-depth-{sfx}", "cbor_limit", "MAX_CBOR_DEPTH", 16, ex, L + " and R2 (CBOR nesting depth; the outer array is depth 1)", make_cbor_depth,
+        cs.append(sized(f"cbor-depth-{sfx}", "cbor_limit", "MAX_CBOR_DEPTH", ex, L + " and R2 (CBOR nesting depth; the outer array is depth 1)", make_cbor_depth,
                         recipe="nested one-element arrays 0x81 ... 0x81 0x00 whose depth is bound+excess"))
-        cs.append(sized(f"cbor-items-{sfx}", "cbor_limit", "MAX_CBOR_ITEMS", 1024, ex, L + " and R2 (CBOR item count, the array itself included)", make_cbor_items,
+        cs.append(sized(f"cbor-items-{sfx}", "cbor_limit", "MAX_CBOR_ITEMS", ex, L + " and R2 (CBOR item count, the array itself included)", make_cbor_items,
                         recipe="one definite array of bound+excess-1 items of 0x00, so the item count with the array itself is bound+excess"))
-        cs.append(sized(f"trust-anchor-{sfx}", "trust_anchor_from_der", "MAX_CERTIFICATE", 8192, ex, L + " and R18 (TrustAnchor::from_der takes one DER certificate of at most MAX_CERTIFICATE bytes)", make_anchor,
+        cs.append(sized(f"trust-anchor-{sfx}", "trust_anchor_from_der", "MAX_CERTIFICATE", ex, L + " and R18 (TrustAnchor::from_der takes one DER certificate of at most MAX_CERTIFICATE bytes)", make_anchor,
                         expect_ok=dict(OK), recipe="a self-signed P-256 certificate whose non-critical private extension is padded so the DER is exactly bound+excess bytes"))
         if ex == 0:
-            cs[-1]["expect"] = {"ok": True, "digest": sha(make_anchor(8192)).hex()}
-        cs.append(sized(f"rp-id-{sfx}", "rp_id_parse", "MAX_RP_ID", 253, ex, L + " and R9 (an RP ID of at most MAX_RP_ID bytes in all)", make_rp_id, recipe="lowercase 'a' labels of at most 63 bytes joined by dots, bound+excess bytes in all"))
-        cs.append(sized(f"app-id-{sfx}", "app_id_parse", "MAX_APP_ID", 2048, ex, L + " and R10 (an AppID of at most MAX_APP_ID bytes)", lambda n: "https://example.org/" + "a" * (n - len("https://example.org/")),
+            cs[-1]["expect"] = {"ok": True, "digest": sha(make_anchor(B("MAX_CERTIFICATE"))).hex()}
+        cs.append(sized(f"rp-id-{sfx}", "rp_id_parse", "MAX_RP_ID", ex, L + " and R9 (an RP ID of at most MAX_RP_ID bytes in all)", make_rp_id, recipe="lowercase 'a' labels of at most 63 bytes joined by dots, bound+excess bytes in all"))
+        cs.append(sized(f"app-id-{sfx}", "app_id_parse", "MAX_APP_ID", ex, L + " and R10 (an AppID of at most MAX_APP_ID bytes)", lambda n: "https://example.org/" + "a" * (n - len("https://example.org/")),
                         recipe="https://example.org/ then 'a' bytes, bound+excess bytes in all"))
-        n = 64 + ex
+        n = B("MAX_LISTED_CREDENTIALS") + ex
         cs.append({"id": f"exclude-list-{sfx}", "op": "start_registration", "bound": "webauthn_rp::MAX_LISTED_CREDENTIALS", "excess": ex, "spec": L + " and R31 (an exclude list over MAX_LISTED_CREDENTIALS)",
                    "exclude_credentials": [sha(f"exclude {i}".encode())[:16].hex() for i in range(n)], "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"allow-list-{sfx}", "op": "start_authentication", "bound": "webauthn_rp::MAX_LISTED_CREDENTIALS", "excess": ex, "spec": L + " and R1 (an Allow::User list over MAX_LISTED_CREDENTIALS)",
                    "allow_credentials": [sha(f"allow {i}".encode())[:16].hex() for i in range(n)], "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"prf-salt-{sfx}", "op": "start_registration", "bound": "webauthn_rp::MAX_PRF_SALT", "excess": ex, "spec": L + " and R31 (a PRF salt over MAX_PRF_SALT)",
-                   "extensions": {"prf": {"eval": {"first": b64(bytes([7]) * (256 + ex))}}}, "expect": OK if ex == 0 else TOO})
+                   "extensions": {"prf": {"eval": {"first": b64(bytes([7]) * (B("MAX_PRF_SALT") + ex))}}}, "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"prf-salt-auth-{sfx}", "op": "start_authentication", "bound": "webauthn_rp::MAX_PRF_SALT", "excess": ex, "spec": L + " and R61 (a PRF salt over MAX_PRF_SALT at start_authentication; the salt is base64url as in the other authentication extension requests)",
-                   "allow": "discoverable", "extensions": {"prf": {"eval": {"first": b64(bytes([7]) * (256 + ex))}}}, "expect": OK if ex == 0 else TOO})
+                   "allow": "discoverable", "extensions": {"prf": {"eval": {"first": b64(bytes([7]) * (B("MAX_PRF_SALT") + ex))}}}, "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"origins-{sfx}", "op": "relying_party_build", "bound": "webauthn_rp::MAX_ORIGINS", "excess": ex, "spec": L + " and R19 (more than MAX_ORIGINS origins and top origins together)",
-                   "origins": [f"https://o{i}.example.org" for i in range(32 + ex)], "expect": OK if ex == 0 else TOO})
+                   "origins": [f"https://o{i}.example.org" for i in range(B("MAX_ORIGINS") + ex)], "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"timeout-{sfx}", "op": "start_registration", "bound": "webauthn_rp::MAX_TIMEOUT_SECS", "excess": ex, "spec": L + " (a timeout over MAX_TIMEOUT_SECS seconds)",
-                   "timeout_secs": 600 + ex, "expect": OK if ex == 0 else TOO})
+                   "timeout_secs": B("MAX_TIMEOUT_SECS") + ex, "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"user-handle-{sfx}", "op": "user_handle_from_stored", "bound": "webauthn_rp::MAX_USER_HANDLE", "excess": ex, "spec": L + " and N16 (a stored handle is 1 to MAX_USER_HANDLE bytes)",
-                   "input": (bytes([9]) * (64 + ex)).hex(), "expect": OK if ex == 0 else TOO})
+                   "input": (bytes([9]) * (B("MAX_USER_HANDLE") + ex)).hex(), "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"user-name-{sfx}", "op": "start_registration", "bound": "webauthn_rp::MAX_NAME", "excess": ex, "spec": L + " and N18 (name and display name are checked for length and emptiness only)",
-                   "user": {"name": "n" * (256 + ex), "display_name": "d"}, "expect": OK if ex == 0 else TOO})
+                   "user": {"name": "n" * (B("MAX_NAME") + ex), "display_name": "d"}, "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"signature-{sfx}", "op": "assertion_response", "bound": "webauthn_rp::MAX_SIGNATURE", "excess": ex, "spec": L + " (AuthenticationResponse::new reads a signature of at most MAX_SIGNATURE bytes; it is not verified at construction)",
-                   "signature": (bytes([5]) * (1024 + ex)).hex(), "expect": OK if ex == 0 else TOO})
+                   "signature": (bytes([5]) * (B("MAX_SIGNATURE") + ex)).hex(), "expect": OK if ex == 0 else TOO})
         cs.append({"id": f"large-blob-{sfx}", "op": "largeblob_result", "bound": "webauthn_rp::MAX_LARGE_BLOB", "excess": ex, "spec": L + " and R127 (a blob past MAX_LARGE_BLOB is TooLarge)",
-                   "input_len": 65536 + ex, "input_sha256": sha(bytes([3]) * (65536 + ex)).hex(), "input_b64url": b64(bytes([3]) * (65536 + ex)), "recipe": "the byte 0x03 repeated bound+excess times, returned as the largeBlob `blob` after a Read request", "expect": OK if ex == 0 else TOO})
+                   "input_len": B("MAX_LARGE_BLOB") + ex, "input_sha256": sha(bytes([3]) * (B("MAX_LARGE_BLOB") + ex)).hex(), "input_b64url": b64(bytes([3]) * (B("MAX_LARGE_BLOB") + ex)), "recipe": "the byte 0x03 repeated bound+excess times, returned as the largeBlob `blob` after a Read request", "expect": OK if ex == 0 else TOO})
     cs += [
-        {"id": "record-large-blob-half-bound", "op": "start_authentication", "bound": "webauthn_rp::MAX_RECORD", "blob_len": 4096,
+        {"id": "record-large-blob-half-bound", "op": "start_authentication", "bound": "webauthn_rp::MAX_RECORD", "blob_len": B("MAX_RECORD") // 2,
          "spec": "contract R1, R15, R61 and R142 (a ceremony row well under MAX_RECORD: a largeBlob write of MAX_RECORD/2 bytes is accepted). Oracle choice, a disclosed gap: R15 and R142 do not say what the row keeps of the blob, so this case reads the row as keeping it at no more than its length plus a fixed overhead; the TooLarge record case stays dropped until the CONTRACT fixes that",
-         "allow": "discoverable", "extensions": {"largeBlob": {"write": b64(bytes([3]) * 4096)}}, "expect": OK},
+         "allow": "discoverable", "extensions": {"largeBlob": {"write": b64(bytes([3]) * (B("MAX_RECORD") // 2))}}, "expect": OK},
         {"id": "trust-anchor-one-certificate", "op": "trust_anchor_from_der", "input": ROOT.der.hex(), "spec": "contract R18 (exactly one DER certificate; digest is the SHA-256 of that DER)", "expect": {"ok": True, "digest": sha(ROOT.der).hex()}},
         {"id": "trust-anchor-two-certificates", "op": "trust_anchor_from_der", "input": (ROOT.der + INT.der).hex(), "spec": "contract R18 (exactly one DER certificate, not a concatenation)", "expect": NO},
         {"id": "trust-anchor-trailing-byte", "op": "trust_anchor_from_der", "input": (ROOT.der + b"\x00").hex(), "spec": "contract R18 (exactly one DER certificate: nothing after it)", "expect": NO},

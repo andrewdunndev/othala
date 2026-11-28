@@ -7,10 +7,13 @@ usage: python3 -I check_vectors.py [vectors-dir]   (default: the directory above
  (b) every SOURCES.toml file entry exists, has the recorded sha256 and, where the file states its own case count
      (numberOfTests, a `cases` list, a step table), that count; each source's `cases` is the sum of its files'; every
      data file is listed;
- (c) tools/check_spec_steps.py passes (cited steps and sections exist, quoted passages are in the cited step).
+ (c) tools/check_spec_steps.py passes (cited steps and sections exist, quoted passages are in the cited step);
+ (d) every bound a derived case names (`bound`, as crate::MAX_X) is stated in a derive script's top-level BOUNDS literal, and
+     every stated value equals the value printed for that constant in rust/<crate>/public-api.txt; a constant the file
+     does not print, a value that differs and a named bound nobody states are each a problem.
 Exit 1 with one line per problem. Licence of this script: MIT OR Apache-2.0.
 """
-import hashlib, json, os, shutil, subprocess, sys, tempfile, tomllib
+import ast, hashlib, json, os, re, shutil, subprocess, sys, tempfile, tomllib
 
 # how each generator is called: V = vectors dir, OUT = output dir
 DERIVERS = {
@@ -69,6 +72,67 @@ def derive(vectors, problems):
     return len(produced)
 
 
+def stated_bounds(vectors, problems):
+    """The union of the top-level BOUNDS literals of the derive scripts, {"crate::MAX_X": value}."""
+    out = {}
+    tools = os.path.join(vectors, "tools")
+    for n in sorted(os.listdir(tools)):
+        if not n.startswith("derive_") or not n.endswith(".py"):
+            continue
+        tree = ast.parse(open(os.path.join(tools, n), encoding="utf-8").read())
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "BOUNDS" for t in node.targets):
+                try:
+                    d = ast.literal_eval(node.value)
+                except ValueError:
+                    problems.append(f"tools/{n}: BOUNDS is not a literal dict; a literal is what check_vectors.py reads")
+                    continue
+                for k, v in d.items():
+                    if out.setdefault(k, v) != v:
+                        problems.append(f"tools/{n}: BOUNDS states {k} as {v}, another derive script as {out[k]}")
+    return out
+
+
+def named_bounds(node, found):
+    if isinstance(node, dict):
+        if isinstance(node.get("bound"), str):
+            found.add(node["bound"])
+        node = list(node.values())
+    if isinstance(node, list):
+        for x in node:
+            named_bounds(x, found)
+
+
+def bounds(vectors, problems):
+    """(d): the stated bounds match public-api.txt, and every bound a committed derived case names is stated."""
+    stated = stated_bounds(vectors, problems)
+    rust = os.path.dirname(vectors)
+    printed = {}
+    for k, v in sorted(stated.items()):
+        crate, _, const = k.partition("::")
+        api = os.path.join(rust, crate.replace("_", "-"), "public-api.txt")
+        if crate not in printed:
+            printed[crate] = open(api, encoding="utf-8").read() if os.path.isfile(api) else None
+        if printed[crate] is None:
+            problems.append(f"bound {k}: {os.path.relpath(api, rust)} does not exist")
+            continue
+        m = re.search(r"^constant " + re.escape(const) + r": \w+ = (\S+)$", printed[crate], re.M)
+        if not m:
+            problems.append(f"bound {k}: {os.path.relpath(api, rust)} prints no constant {const}")
+        elif m.group(1).replace("_", "") != str(v):
+            problems.append(f"bound {k}: the oracle states {v}, {os.path.relpath(api, rust)} prints {m.group(1)}")
+    named = set()
+    for d in sorted(d for d in os.listdir(vectors) if d.endswith("-derived")):
+        for rel in files_under(os.path.join(vectors, d)):
+            if rel.endswith(".json"):
+                found = set()
+                named_bounds(json.load(open(os.path.join(vectors, d, rel), encoding="utf-8")), found)
+                named |= found
+                for b in sorted(found - set(stated)):
+                    problems.append(f"{d}/{rel}: names bound {b}, which no derive script states in BOUNDS")
+    return len(stated), len(named)
+
+
 def own_count(path, raw):
     """The case count a file states itself, or None when its count is a reading of the file, pinned by its sha256."""
     if not path.endswith(".json"):
@@ -119,13 +183,14 @@ def main():
     problems = []
     nder = derive(vectors, problems)
     nfiles, ncounted = sources(vectors, problems)
+    nstated, nnamed = bounds(vectors, problems)
     r = subprocess.run([sys.executable, "-I", os.path.join(vectors, "tools", "check_spec_steps.py"), vectors], capture_output=True, text=True)
     steps = r.stdout.strip().splitlines()
     if r.returncode != 0:
         problems += [f"spec: {l}" for l in (steps[:-1] or [r.stderr.strip()[-300:]])]
     for p in problems[:60]:
         print(p)
-    print(f"vectors: {nder} derived files re-derived; {nfiles} SOURCES files hashed, {ncounted} counts read from the file; spec: {steps[-1] if steps else r.stderr.strip()[-100:]}; {len(problems)} problems")
+    print(f"vectors: {nder} derived files re-derived; {nfiles} SOURCES files hashed, {ncounted} counts read from the file; {nstated} bounds stated, {nnamed} named, each checked against public-api.txt; spec: {steps[-1] if steps else r.stderr.strip()[-100:]}; {len(problems)} problems")
     return 1 if problems else 0
 
 
