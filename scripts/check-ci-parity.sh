@@ -7,6 +7,10 @@
 #   3. it uses only job keys this check understands (no hooks, services, image entrypoint, ...).
 # A job is exempt only when every rule that is not `when: never` names a tag, a schedule or a
 # web/api run; `when: always`, changes-only rules and no rules at all count as merge request or push.
+# This is a DRIFT guard, not a security boundary: it keeps gate logic from living only in CI, and
+# catches honest drift. Anyone who can edit .gitlab-ci.yml can edit this check too; review is the
+# protection against a deliberate evasion. The hardening below (strict line grammar, unknown keys,
+# variables, images) exists because it also catches accidental drift. Out of scope: cache keys.
 # The file is read with the `yaml` package (portal/node_modules, lockfile-pinned), not by regex.
 # CI_FILE and CI_ROOT override the file under test and the root its includes resolve against
 # (the seeded proofs copy the file into a scratch root).
@@ -17,8 +21,8 @@ command -v just > /dev/null || { echo "check-ci-parity: just is not on PATH"; ex
 command -v node > /dev/null || { echo "check-ci-parity: node is not on PATH"; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-# the yaml package comes from portal's lockfile; install it the way `just setup` does if it is missing
-[ -d portal/node_modules/yaml ] || npm ci --include=dev --ignore-scripts --prefix portal > "$tmp/npm.log" 2>&1 || { cat "$tmp/npm.log"; exit 1; }
+# the yaml package comes from portal's lockfile; purity never installs (CI's check-purity runs `just setup` first)
+[ -d portal/node_modules/yaml ] || { echo "check-ci-parity: portal deps missing: run \`just setup\`"; exit 1; }
 just --dump --dump-format json > "$tmp/root.json"
 just --justfile rust/justfile --dump --dump-format json > "$tmp/rust.json"
 PARITY_TMP="$tmp" PARITY_REPO="$root" node - "${CI_FILE:-.gitlab-ci.yml}" <<'JS'
@@ -48,6 +52,12 @@ const EXEMPT_IF = [
   /^\$CI_PIPELINE_SOURCE == "schedule"$/,
   /^\$CI_PIPELINE_SOURCE =~ \/\^\((web\|api|api\|web)\)\$\/$/,
 ];
+// Variables that change how just, the shell, node, cargo or git behave, so a job could redirect a recipe
+// without a script line. Refused at top level, in default and per job. The keys the files use today
+// (all harmless): CARGO_HOME, GIT_DEPTH, GIT_LFS_SKIP_SMUDGE, AUTH_REGISTRY, AUTH_VERSION, VERSION, CRATE, SHARD.
+const BAD_VAR = /^(JUST_|BASH_ENV$|ENV$|SHELL|PATH$|LD_|NODE_OPTIONS$|npm_config_|RUSTFLAGS$|RUSTC|GIT_(CONFIG|EXEC)|PROMPT_COMMAND)/;
+// images a merge-request or push job may run on: the catalog's digest-pinned pipeline images
+const GOOD_IMAGE = /^registry\.gitlab\.com\/dunn\.dev\/pipeline\/[\w-]+:[\d.]+@sha256:[0-9a-f]{64}$/;
 const RESERVED = ['default', 'workflow', 'include', 'stages', 'variables'];
 const DEFAULT_KEYS = ['before_script', 'after_script', 'image', 'cache', 'tags', 'interruptible', 'timeout', 'retry', 'artifacts'];
 const JOB_KEYS = ['script', 'before_script', 'after_script', 'rules', 'extends', 'stage', 'image', 'needs', 'variables', 'tags', 'interruptible',
@@ -163,6 +173,13 @@ const lines = (name, key, v) => {
   return out.map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 };
 
+const badVars = (where, vars) => {
+  if (vars === undefined) return;
+  if (!isObj(vars)) { err(`${where}: variables is not a mapping`); return; }
+  for (const k of Object.keys(vars)) if (BAD_VAR.test(k)) err(`${where}: variable ${k} changes how recipes run; not allowed`);
+};
+badVars('top-level', doc.variables);
+if (isObj(doc.default)) badVars('default', resolve(doc.default).variables);
 let checked = 0;
 for (const name of Object.keys(doc)) {
   if (RESERVED.includes(name) || name.startsWith('.')) continue;
@@ -173,12 +190,17 @@ for (const name of Object.keys(doc)) {
   const unknown = Object.keys(job).filter((k) => !JOB_KEYS.includes(k));
   if (unknown.length) err(`${name}: key ${unknown.join(', ')} is not understood by this check; it can run commands outside script (hooks, services, ...)`);
   if (isObj(job.image) && Object.keys(job.image).some((k) => k !== 'name')) err(`${name}: image has ${Object.keys(job.image).filter((k) => k !== 'name').join(', ')}; an entrypoint or docker option can run commands`);
+  badVars(name, job.variables);
   if (exempt(job.rules)) continue;
   checked++;
   if (job.trigger !== undefined) { err(`${name}: a trigger job runs on a merge request or push and its child pipeline cannot be read here`); continue; }
   const eff = { before_script: dflt.before_script, after_script: dflt.after_script, ...job };
   if (job.before_script === undefined) eff.before_script = dflt.before_script;
   if (job.after_script === undefined) eff.after_script = dflt.after_script;
+  const img = job.image !== undefined ? job.image : dflt.image;
+  const imgName = isObj(img) ? img.name : img;
+  if (lines(name, 'script', eff.script).length + lines(name, 'before_script', eff.before_script).length > 0 && !GOOD_IMAGE.test(String(imgName)))
+    err(`${name}: image ${JSON.stringify(imgName)} is not a digest-pinned pipeline image (registry.gitlab.com/dunn.dev/pipeline/...@sha256:...)`);
   let scope = 'root';
   for (const key of ['before_script', 'script', 'after_script']) {
     for (const line of lines(name, key, eff[key])) {

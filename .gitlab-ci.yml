@@ -204,6 +204,8 @@ check-purity:
   before_script:
     # Checkout uid differs from the job user; without this git ls-files exits 128.
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    # the parity check reads the YAML with portal's lockfile-pinned parser; purity never installs
+    - just setup
   script:
     - just purity
 

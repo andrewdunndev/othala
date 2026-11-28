@@ -72,8 +72,8 @@ preflight *args:
     }
     skip() { echo "=== skip $1: no matching change since ${mb:0:8} (full=1 forces)" | tee -a "$log"; }
     disk
-    step purity 'just purity'
     step setup 'just setup'
+    step purity 'just purity'
     step check-portal 'just check'
     step verify-othala 'just build'
     if touches '^(rust/|primitives/|mise\.toml$|\.gitlab-ci\.yml$|\.gitlab/rust\.yml$)'; then
@@ -98,7 +98,6 @@ preflight *args:
         elif ! command -v podman > /dev/null; then
             echo "e2e: needs podman, absent in this zone; e2e for this MR is UNPROVEN until the next scheduled or tag pipeline (pass e2e=0 to proceed)" | tee -a "$log"; exit 1
         else disk; step e2e 'just e2e'; fi
-    elif [ "$e2e" = 0 ]; then unproven=" (e2e UNPROVEN: deferred to schedule/tag)"
     else skip e2e; fi
     [ "$(git rev-parse HEAD)" = "$sha" ] || { echo "preflight: HEAD moved during the run" | tee -a "$log"; exit 1; }
     [ -z "$(git status --porcelain)" ] || { echo "preflight: the tree changed during the run; no PASS" | tee -a "$log"; exit 1; }
