@@ -108,6 +108,16 @@ vectors:
 own item:
     ../primitives/own.sh {{item}}
 
+# CI's ownership check: the same as `own`, run from the merge base's own.sh and queue so a branch edit to either has no effect; takes the branch name (item/<id>) or the bare id, and with none the merge request's source branch or the pushed branch (CI's variables)
+own-base item="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    item={{ quote(item) }}
+    item=${item:-${CI_MERGE_REQUEST_SOURCE_BRANCH_NAME:-${CI_COMMIT_BRANCH:-}}}
+    [ -n "$item" ] || { echo "own-base: name an item or branch"; exit 1; }
+    base=$(git merge-base origin/main HEAD)
+    git show "$base:primitives/own.sh" | bash -s -- "${item#item/}"
+
 # one line per oracle row, then per-milestone totals
 score:
     ../primitives/score.sh
