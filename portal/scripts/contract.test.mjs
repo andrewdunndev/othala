@@ -2,7 +2,7 @@
 // a change to any other template value never fails a consumer whose files still meet it; every pinned key fails when
 // mutated; secrets and instance values accept any placeholder; the pins agree with the routes and pages they name.
 
-import { afterAll, test } from 'vitest';
+import { afterAll, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,6 +16,9 @@ import { ADMIN_POST } from '../src/server/listen.ts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const portal = fileURLToPath(new URL('../', import.meta.url));
+// These tests run the real config CLI in a child process (cold node + tsx transform, ~1-2s idle, many times that on a
+// loaded host), so this file's per-test timeout is raised here, not in the global config.
+vi.setConfig({ testTimeout: 60_000 });
 const example = join(root, 'deploy/example');
 const scratch = mkdtempSync(join(tmpdir(), 'othala-contract-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -60,7 +63,7 @@ test('the rendered deploy/example passes, through the CLI', () => {
   for (const [path, out] of [['kratos/kratos.yml', 'k.yml'], ['hydra/hydra.yml', 'h.yml'], ['kratos/identity.schema.json', 'i.json'], ['kratos/hooks/recovery-gate.jsonnet', 'g.jsonnet']]) {
     writeFileSync(join(dir, out), rendered[path]);
   }
-  const cli = (...args) => spawnSync(join(portal, 'node_modules/.bin/tsx'), [join(portal, 'src/server/config-cli.ts'), 'check-ory', '--policy', root, ...args], { encoding: 'utf8' });
+  const cli = (...args) => spawnSync(process.execPath, ['--import', 'tsx', join(portal, 'src/server/config-cli.ts'), 'check-ory', '--policy', root, ...args], { encoding: 'utf8', cwd: portal });
   const ok = ['--kratos', join(dir, 'k.yml'), '--hydra', join(dir, 'h.yml'), '--identity-schema', join(dir, 'i.json'), '--jsonnet', join(dir, 'g.jsonnet')];
   const good = cli(...ok);
   assert.equal(good.status, 0);
