@@ -62,10 +62,7 @@ passkey-first login and every OAuth2 client. What is gated is `/admin`, where `r
 marker on every request; `e2e/playwright/tests/d-admin-aal2-stepup.spec.ts` and
 `f-aal2-bypass.spec.ts` pin it.
 
-<figure class="diagram">
-  <img src="/diagrams/trust-boundary.svg" alt="A browser reaches one hostname at the edge proxy, which terminates TLS. Inside one trust domain the admin APIs never leave: the app runs two listeners, a public SSR listener the edge reaches and an admin listener bound to PORTAL_ADMIN_BIND_HOST that the edge never touches; Kratos and Hydra each expose the edge a public API (self-service and sessions for Kratos, authorize, token and discovery for Hydra), while the app alone calls their admin APIs. Kratos and Hydra each keep a separate Postgres database. Admin APIs are reachable only from the app, never from the edge, enforced by the Ory config render, requireAdminSession, and pinned by d-admin-aal2-stepup.spec.ts and f-aal2-bypass.spec.ts.">
-  <figcaption class="diagram-caption">The network sees only the edge, and the edge has no route to the admin APIs</figcaption>
-</figure>
+The [trust boundary, drawn step by step](/architecture/#ch-01).
 
 ## Secrets and the shipped baseline
 
@@ -97,10 +94,7 @@ only passkey eviction path; the ladder is in `docs/runbooks/lost-device.md`.
 Revoking is one fan-out, and it shares an invariant with the login path's
 skip=true handling: Hydra's memory is never trusted on its own.
 
-<figure class="diagram">
-  <img src="/diagrams/session-revocation.svg" alt="Two panels. Left: when Hydra reports skip=true because it remembers a subject, the login handler re-verifies that a live Kratos session exists whose identity.id equals the remembered subject before honouring the skip; no live match forces interactive re-authentication, pinned by the FIX-A cases in portal/scripts/oauth2-handlers.test.mjs. Right: revokeSubject is the one in-process revocation fan-out, triggered by admin force-logout, sign-out-everywhere, or deactivate. Kratos sessions, Hydra's login-session and Hydra's consent-session are all revoked in a fixed order; this cuts sessions and remembered logins but not enrolled credentials, which is why the full eviction procedure above audits credentials and removes the affected one before it revokes.">
-  <figcaption class="diagram-caption">Hydra remembers, Kratos authenticates, and revoking cuts both</figcaption>
-</figure>
+The [revocation order, drawn step by step](/architecture/#ch-04).
 
 **No notification on email-code login.** A message to a secondary address would
 collapse the detection window from "whenever the victim notices" to minutes.

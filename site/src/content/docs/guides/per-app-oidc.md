@@ -12,10 +12,7 @@ namespaces: `presentation:` (tile metadata and the access binding), `oidc:`
 (forwarded to Hydra), and `consent:` (role and claim shape, read by the portal
 and never sent to Hydra). That shape produces one login, shown end to end:
 
-<figure class="diagram">
-  <img src="/diagrams/oidc-login-path.svg" alt="A sequence across four lifelines (browser, Hydra, the Othala app and Kratos) for an example relying party, Grafana. The browser is redirected to Hydra's authorize endpoint, which opens a login challenge on the app; with no session yet the app bounces the browser to Kratos, which runs the passkey challenge, the primary credential. Kratos sets the session cookie and resumes at Hydra, which opens a consent challenge; the app gates again, composes id_token claims with groups mapped to claims, and accepts. Hydra redirects the browser back to Grafana with a code, exchanged server-side for tokens: signed in. A remembered subject takes a different first step, re-verifying a live Kratos session before honouring Hydra's skip.">
-  <figcaption class="diagram-caption">One code exchange, four parties, one live Kratos session underneath it</figcaption>
-</figure>
+The [login path, drawn step by step](/architecture/#ch-02).
 
 ## Entry and role are different bindings
 
@@ -37,10 +34,7 @@ consent:
 
 Group names are convention; `ARCHITECTURE.md` § The access model is the rule.
 
-<figure class="diagram">
-  <img src="/diagrams/group-binding-decision.svg" alt="Three columns. The identity holds groups in admin-API-only metadata. The manifest binds them twice: presentation.access is the entry binding, consent.group_role_map is the role binding. The code then decides: the access gate admits on the entry binding, and lookupRole resolves a role from the highest-ranked match. Holding only the admin group admits nobody, and a group no manifest binds grants nothing.">
-  <figcaption class="diagram-caption">The identity holds, the manifest binds, the code decides</figcaption>
-</figure>
+The [entry and role bindings, drawn step by step](/architecture/#ch-06).
 
 ## Adding an app
 
@@ -87,10 +81,7 @@ server-admin role silently resolves to org-admin only.
 `portal/src/pages/api/forward-auth.ts` with a required group as a query parameter. Only `401` redirects to
 login; `ARCHITECTURE.md` § The status contract has the rest.
 
-<figure class="diagram">
-  <img src="/diagrams/forward-auth-request-path.svg" alt="A browser carrying the apex-scoped session cookie reaches the edge, which routes at L4 by SNI without decrypting, then the service's own proxy, where forward_auth runs before any reverse_proxy. The proxy issues a sub-request to the portal's forward-auth endpoint with the required group as a query parameter set by the edge config, never an inbound header. The portal verifies the session cookie, re-resolves the identity through the Kratos admin API because group metadata is absent from whoami, and applies enforceGroupGate (identity active, every stored group canonical, in the named group), failing closed at every step. It answers one of four statuses: 200 proxy through with the identity header set from the server-verified session; 401 no usable session, the one status an edge can safely turn into a login redirect; 403 refused on the merits; and 503 when Kratos did not answer, which denies like a 403 but must never be matched into a redirect. The application sees the identity id and username headers.">
-  <figcaption class="diagram-caption">One sub-request decides the request, before the app ever sees it</figcaption>
-</figure>
+The [request path, drawn step by step](/architecture/#ch-03).
 
 **Service-local passwords.** Some native clients cannot run the OAuth browser
 redirect, so they use a credential in the application's own user database,
