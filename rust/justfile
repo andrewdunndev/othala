@@ -6,10 +6,10 @@ target := env("CARGO_TARGET_DIR", "target")
 default:
     @just --list
 
-# the pre-merge set, and the only list of it: CI's jobs call these recipes and re-type nothing
+# the pre-merge set, and the only list of it: CI's jobs call these recipes (all but interop-jose, which only the local gate runs) and re-type nothing
 gate: gate-rust claims layers vectors interop-jose
 
-# the gates that run on CI's ci-rust image, which has no node or python3; claims, layers, vectors and interop-jose run on theirs
+# the gates that run on CI's ci-rust image, which has no node or python3; claims, layers and vectors run on theirs; interop-jose needs cargo and node together, which no CI image has, so it runs only in the local gate
 gate-rust: (tool-pins "jq") lock queue fmt lint canary twins test doc wasm thumb msrv deny deps api
 
 # the pinned nightly, which CI installs in .rust's before_script
