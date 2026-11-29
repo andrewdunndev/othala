@@ -13,6 +13,6 @@
     "base64ct", "block-buffer", "cfg-if", "cpufeatures", "crypto-common", "digest", "hybrid-array", "libc", "rand_core", "serde",
     "serde_core", "sha2", "subtle", "typenum", "zeroize",
     "autocfg", "bitflags", "chacha20", "core_detect", "getrandom", "glob", "num-traits", "proptest", "rand", "rand_xorshift",
-    "regex-syntax", "target-triple", "termcolor", "toml_writer", "trybuild", "unarray"
+    "regex-syntax", "target-tuple", "termcolor", "toml_writer", "trybuild", "unarray"
   ]
 }
