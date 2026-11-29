@@ -1,4 +1,4 @@
-# Every skip carries its reason and is counted by `just rows`.
+# Every skip carries its reason.
 exclude_re = [
   # the reference store's unguarded-write tripwire: no builder, merge or lift yields such an effect, so no test reaches it
   "replace \\|\\| with && in <impl Store<K, R> for MemStore<K, R>>::apply",

@@ -35,19 +35,18 @@ check: node-guard
     cd portal && npm run lint:manifests
     node scripts/check-yaml.mjs
 
-# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. Arguments `full=1` forces e2e and the rust gates whatever the diff. `mutants=0` skips the mutation tier, `e2e=0` defers e2e to the schedule or tag pipeline (the PASS line then says e2e is UNPROVEN), `branch=item/<id>` names the branch for the ownership check. Caps default to CARGO_BUILD_JOBS=4 MUTANTS_JOBS=2 RUST_TEST_THREADS=2 and any of them can be set in the environment. Heavy steps stop when ~ has under 80G free, and mutants-changed runs under the zone semaphore (flock ~/.cache/othala-mutants.lock). Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
+# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. Arguments `full=1` forces e2e and the rust gates whatever the diff. `mutants=0` skips the mutation tier, `e2e=0` defers e2e to the schedule or tag pipeline (the PASS line then says e2e is UNPROVEN). Caps default to CARGO_BUILD_JOBS=4 MUTANTS_JOBS=2 RUST_TEST_THREADS=2 and any of them can be set in the environment. Heavy steps stop when ~ has under 80G free, and mutants-changed runs under the zone semaphore (flock ~/.cache/othala-mutants.lock). Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
 preflight *args:
     #!/usr/bin/env bash
     set -euo pipefail
     export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} MUTANTS_JOBS=${MUTANTS_JOBS:-2} RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} VITEST_MAX_WORKERS=${VITEST_MAX_WORKERS:-2}
-    full=0 mutants=1 e2e=1 branch=""
+    full=0 mutants=1 e2e=1
     for a in {{ args }}; do
         case $a in
             full=[01]) full=${a#full=} ;;
             mutants=[01]) mutants=${a#mutants=} ;;
             e2e=[01]) e2e=${a#e2e=} ;;
-            branch=item/[a-z0-9._-]*) branch=${a#branch=} ;;
-            *) echo "preflight: unknown argument '$a' (full=0|1, mutants=0|1, e2e=0|1, branch=item/<id>)"; exit 1 ;;
+            *) echo "preflight: unknown argument '$a' (full=0|1, mutants=0|1, e2e=0|1)"; exit 1 ;;
         esac
     done
     [ -z "$(git status --porcelain)" ] || { echo "preflight: the tree is not clean; a PASS names a commit, so commit first"; exit 1; }
@@ -81,10 +80,6 @@ preflight *args:
         disk
         step gate 'cd rust && mise x -- just gate'
     else skip gate; fi
-    # the ownership gate judges item/<id> branches; a detached HEAD or another name is logged, and `branch=item/<id>` names the branch
-    [ -n "$branch" ] || branch=$(git rev-parse --abbrev-ref HEAD)
-    if [[ $branch == item/* ]]; then step check-ownership "cd rust && mise x -- just own-base $(printf %q "$branch")"
-    else echo "=== skip check-ownership: branch '$branch' is not item/<id> (pass branch=item/<id> to judge it as one)" | tee -a "$log"; fi
     # heavy tier, schedule-only in CI: the mutation floors of the crates this branch changes, through the zone semaphore; any failure fails preflight
     if [ "$mutants" != 1 ]; then echo "=== skip mutants-changed: mutants=0" | tee -a "$log"
     elif touches '^(rust/|mise\.toml$)'; then
