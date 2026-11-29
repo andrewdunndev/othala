@@ -4,6 +4,11 @@
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
+      "description": "rust/justfile tool-pins grades the CI image's jq against mise.toml, and ci-rust installs jq from Debian apt (1.7); 1.8 cannot be installed there, so jq holds at 1.7 until the image ships it.",
+      "matchDepNames": ["jq"],
+      "allowedVersions": "<1.8"
+    },
+    {
       "description": "The portal builds on Red Hat's ubi10/nodejs image, and ci-pins.test.mjs holds mise, engines and @types/node to that image's major. Red Hat publishes no ubi10/nodejs-26 yet, so Node and its types stay below 25; drop this rule when that image ships.",
       "matchDepNames": ["node", "@types/node"],
       "allowedVersions": "<25"
