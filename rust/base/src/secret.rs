@@ -15,9 +15,8 @@ pub struct Secret<const N: usize>([u8; N]);
 /// A secret of runtime length, such as an imported TOTP or HMAC key.
 pub struct SecretBytes(Vec<u8>);
 
-/// A SHA-256 digest: safe to store, index and compare.
-// Derived equality is not constant-time because a digest is a hash the comparer holds, never a value an attacker can choose.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// A SHA-256 digest: safe to store and index. `==` and [`Digest::ct_eq`] are the one constant-time comparison; `Ord` serves store ordering only.
+#[derive(Clone, Copy, PartialOrd, Ord)]
 pub struct Digest([u8; 32]);
 
 /// Ties a ceremony to a browser through the secret it is built from: safe to store, compared in constant time.
@@ -107,8 +106,27 @@ impl Digest {
         crate::b64url_encode(&self.0)
     }
 
+    /// True only when all 32 bytes match, in time that does not depend on where they differ; the one comparison, which `==` calls.
+    pub fn ct_eq(&self, other: &Self) -> bool {
+        self.0.as_slice().ct_eq(other.0.as_slice()).into()
+    }
+
     pub(crate) fn of(parts: &[u8]) -> Self {
         Self(Sha256::digest(parts).into())
+    }
+}
+
+impl PartialEq for Digest {
+    fn eq(&self, other: &Self) -> bool {
+        self.ct_eq(other)
+    }
+}
+
+impl Eq for Digest {}
+
+impl core::hash::Hash for Digest {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
     }
 }
 
@@ -124,7 +142,7 @@ impl From<&Secret<32>> for BrowserBinding {
 
 impl PartialEq for BrowserBinding {
     fn eq(&self, other: &Self) -> bool {
-        self.0.0.as_slice().ct_eq(other.0.0.as_slice()).into()
+        self.0.ct_eq(&other.0)
     }
 }
 
@@ -243,6 +261,44 @@ mod tests {
             assert!(!SecretBytes::new(base.to_vec()).ct_eq(&SecretBytes::new(other.to_vec())));
         }
         assert!(!SecretBytes::new(vec![7; 4]).ct_eq(&SecretBytes::new(vec![7; 3])));
+    }
+
+    #[test]
+    fn digest_ct_eq_compares_every_byte() {
+        let base = [9u8; 32];
+        let d = Digest::from_bytes(base);
+        assert!(d.ct_eq(&Digest::from_bytes(base)));
+        assert!(d == Digest::from_bytes(base));
+        for i in 0..32 {
+            let mut other = base;
+            other[i] ^= 0x80;
+            let o = Digest::from_bytes(other);
+            assert!(!d.ct_eq(&o), "byte {i}");
+            assert!(!o.ct_eq(&d), "byte {i}");
+            assert!(d != o, "byte {i}");
+        }
+    }
+
+    #[test]
+    fn digest_hash_follows_equality() {
+        use core::hash::{Hash, Hasher};
+        struct Sum(Vec<u8>);
+        impl Hasher for Sum {
+            fn finish(&self) -> u64 {
+                0
+            }
+            fn write(&mut self, bytes: &[u8]) {
+                self.0.extend_from_slice(bytes);
+            }
+        }
+        let fed = |d: Digest| {
+            let mut h = Sum(Vec::new());
+            d.hash(&mut h);
+            h.0
+        };
+        let a = Digest::from_bytes([5; 32]);
+        assert_eq!(fed(a), fed(Digest::from_bytes([5; 32])));
+        assert_ne!(fed(a), fed(Digest::from_bytes([6; 32])));
     }
 
     #[test]

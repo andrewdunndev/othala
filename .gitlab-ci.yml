@@ -169,8 +169,7 @@ e2e-upgrade:
       when: never
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
   script:
-    - cd e2e
-    - bash upgrade.sh
+    - just e2e-upgrade
 
 # promote, sbom and release wait on e2e. The components' own needs stop at the image
 # build, so the jobs are extended here (needs arrays replace, not merge).
@@ -353,6 +352,7 @@ e2e:
     - docker --version
     - jq --version || true
     - python3 --version
+    - just --version
   script:
     - cd e2e
     - bash validate.sh

@@ -125,7 +125,6 @@ impl PartialOrd for Version
 impl Serialize for BrowserBinding
 impl Serialize for Digest
 impl StructuralPartialEq for Conflict<K>
-impl StructuralPartialEq for Digest
 impl StructuralPartialEq for EffectId
 impl StructuralPartialEq for Error
 impl StructuralPartialEq for ErrorKind
@@ -148,6 +147,7 @@ method Conflict::failures fn(self: &Self) -> &[(K, Failure)]
 method Conflict::new fn(key: K, failure: Failure) -> Self
 method Conflict::push fn(self: &mut Self, key: K, failure: Failure) -> &mut Self
 method Digest::as_bytes const fn(self: &Self) -> &[u8; 32]
+method Digest::ct_eq fn(self: &Self, other: &Self) -> bool
 method Digest::from_b64url fn(text: &str) -> Result<Self, Error>
 method Digest::from_bytes const fn(bytes: [u8; 32]) -> Self
 method Digest::to_b64url fn(self: &Self) -> String
