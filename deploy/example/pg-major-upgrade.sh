@@ -98,7 +98,18 @@ SH
     restore
     counts > "$dir/counts.after"
     diff "$dir/counts.before" "$dir/counts.after" || { echo "row counts differ after restore" >&2; exit 1; }
-    docker compose up -d --force-recreate render kratos hydra othala caddy
+    # Down again, then a plain up: under podman `up --force-recreate <services>` starts a service twice when another listed
+    # service depends on it (othala, via caddy) and fails on its static IP.
+    docker compose down
+    docker compose up -d
+    healthy=0
+    for _ in $(seq 60); do
+        # podman-compose's JSON ps differs from docker's; count "(healthy)" in the plain output. Long-runners: postgres, kratos, hydra, othala.
+        healthy=$(docker compose ps 2>/dev/null | grep -c '(healthy)' || true)
+        [[ "$healthy" -lt 4 ]] || break
+        sleep 5
+    done
+    [[ "$healthy" -ge 4 ]] || { echo "stack not healthy after 300s ($healthy/4)" >&2; docker compose ps >&2 || true; docker compose logs --tail 40 >&2 || true; exit 1; }
     cat "$dir/counts.after"
 }
 
