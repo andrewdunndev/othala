@@ -102,7 +102,7 @@ With quadlets the render is a `Type=oneshot`, `RemainAfterExit=yes` unit writing
 
 - Image pin, `othala.env`, `secrets.env` or `courier/`: rerun the render and recreate what reads them:
   `docker compose up -d --force-recreate render kratos hydra othala caddy`.
-  Under podman a repeated recreate can fail with "address already allocated"; `docker compose down` (volumes kept) then `up -d` clears it.
+  Before 0.20.3 a repeated recreate under podman could fail with "address already allocated" (a job container took a pinned address); the example network now allocates dynamic addresses from `ip_range`, and `docker compose down` (volumes kept) then `up -d` clears an older stack.
 - `apps/` or `groups.yaml`: `docker compose kill -s SIGHUP othala`. The portal reloads and reconciles its Hydra
   clients.
 
@@ -165,6 +165,16 @@ Each release's `deploy/example/compose.yml` pins the upstream Ory digests its e2
 
 1. Apply the release's "Config changes" from [`CHANGELOG.md`](CHANGELOG.md).
 2. Move the othala, Kratos and Hydra pins to the release's example.
-3. Before an Ory pin change, `just backup <dir>` (the compose file is an optional second argument, default `deploy/example/compose.yml`; a `pg_dump` of the kratos and hydra databases, as the backup runbook describes; `secrets.env` is yours to copy): Ory migrations are forward-only, so rolling back restores the dump. An
+3. Before an Ory pin change, `just backup <dir>` (the optional second argument is a `COMPOSE_FILE`-style colon-separated list of compose files, default `deploy/example/compose.yml`; a `pg_dump` of the kratos and hydra databases, as the backup runbook describes; `secrets.env` is yours to copy): Ory migrations are forward-only, so rolling back restores the dump. An
    othala-only rollback is a digest revert.
 4. `docker compose up -d --force-recreate render kratos hydra othala caddy` (a plain `up -d` leaves them on pre-upgrade config); the migrate services run automatically via `depends_on`. Check the OIDC discovery document and a real login.
+5. Postgres major upgrade (the example image moves from 18 to 19; Postgres refuses to start a new major on the old one's data directory). Pin the new image in `compose.yml`, then run
+   `just pg-major-upgrade <dir>` (or `bash deploy/example/pg-major-upgrade.sh upgrade <dir>`) instead of step 4, into an empty `<dir>`; it refuses to overwrite dumps or to run when the server already has the new major. It stops othala, kratos, hydra and render, dumps both databases to `<dir>`, takes the stack down (`docker compose down`, volumes kept),
+   renames the old data directory to `/var/lib/postgresql/<old major>/docker.pre-upgrade` inside the `postgres-data` volume, starts the new
+   major (`postgres-init.sh` recreates the roles and databases), restores (`just restore <dir>` alone does the same), and, after a second `down`, starts the stack with a plain `up -d` only if
+   every table's row count matches the dump's (`counts.before`, `counts.after`). Then check the discovery document and a real login.
+   The old data directory is never deleted; remove it yourself once you trust the new one.
+   Rollback: `docker compose down`, pin the old image, then
+   `docker compose run --rm --no-deps -T --entrypoint sh postgres <<< 'mv /var/lib/postgresql/19/docker /var/lib/postgresql/19/docker.failed && mv /var/lib/postgresql/18/docker.pre-upgrade /var/lib/postgresql/18/docker'`
+   (majors as yours), and `docker compose up -d`. Data written since the upgrade is not in the old
+   directory; restore that dump per [the backup runbook](docs/runbooks/postgres-backup.md) if you need it.
