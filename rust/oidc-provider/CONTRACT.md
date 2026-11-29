@@ -13,7 +13,7 @@ Checks:
 - T2 The JWKS holds public keys only, because `SigningKeys::new` takes `jose::Jwk`, which cannot hold private members, and `jose::JwkSet` writes only those: api:SigningKeys::new, api-absent:SecretJwk.
 - T3 `Lifetimes` is built only through its builder, so no lifetime has a default: api:Lifetimes::builder, api-absent:Lifetimes::new, api:LifetimesBuilder::build.
 - T4 Every public enum is `#[non_exhaustive]`: `just api`.
-- T5 The crate holds no clock, entropy, store or socket, and its dependencies are `deps.txt`'s (jose, http, serde, serde_json): api-absent:Store, api-absent:Effect, gate:lint, gate:deps.
+- T5 The crate holds no clock, entropy, store or socket, and its dependencies are `Cargo.toml`'s (`cargo tree -e normal`): api-absent:Store, api-absent:Effect, gate:lint, gate:deps.
 - T6 It builds for wasm32-unknown-unknown and on the MSRV against the committed lock: gate:wasm, gate:msrv.
 
 ## Runtime: issuer and keys
