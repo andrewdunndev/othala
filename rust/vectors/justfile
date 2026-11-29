@@ -41,7 +41,7 @@ oidc-core:
     spec=oidc-core/openid-connect-core-1_0-errata2.txt
     python3 -I tools/extract_oidc_core.py "$spec" "$t/out"
     for f in key.json id-tokens.json; do
-        cmp -s "$t/out/$f" "oidc-core/$f" || { echo "stale: oidc-core/$f differs from a fresh extraction"; exit 1; }
+        python3 -I -c 'import filecmp, sys; sys.exit(not filecmp.cmp(sys.argv[1], sys.argv[2], shallow=False))' "$t/out/$f" "oidc-core/$f" || { echo "stale: oidc-core/$f differs from a fresh extraction"; exit 1; }
     done
     [ "$(ls oidc-core | wc -l)" = 3 ] || { echo "oidc-core holds a file the extractor does not write"; exit 1; }
     # a one-byte change of the text is refused, by its pinned sha256
