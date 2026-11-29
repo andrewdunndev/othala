@@ -42,13 +42,13 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.4",
     "@types/nodemailer": "8.0.2",
     "esbuild": "0.28.2",
     "fast-check": "4.11.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "optionalDependencies": {
     "@rollup/rollup-darwin-arm64": "^4.62.2"

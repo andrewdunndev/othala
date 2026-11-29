@@ -3,7 +3,7 @@
 # added at job start. `just gate-slow` runs on a schedule only.
 .rust:
   stage: verify
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-rust:4.16.1@sha256:3ff8f71ade7e88629d3d1e24a7e6479b30c4d78dadac97ca6a9a4379c4a15ff4
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-rust:4.18.0@sha256:6915fb03e715af4c08dc09dbaeebcf74ea615803aee320403efbb8d08618a0b5
   variables:
     CARGO_HOME: "$CI_PROJECT_DIR/.cargo-home"
   cache:
