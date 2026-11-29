@@ -191,6 +191,8 @@ networks:
     ipam:
       config:
         - subnet: 10.200.11.0/24
+          # Dynamic addresses come from the upper half, so a service without one cannot take kratos, hydra or othala's static .10-.12.
+          ip_range: 10.200.11.128/25
 
 volumes:
   othala-kratos: {}
