@@ -23,7 +23,9 @@ restore cannot decrypt. Keep `KRATOS_CIPHER_SECRET_CURRENT` in `secrets.env` too
 
 ## Restore
 
-1. Put `secrets.env` back first, then restore both databases from the most recent compatible pair of dumps.
+1. Put `secrets.env` back first, then restore both databases from the most recent compatible pair of dumps: in the example
+   stack `just restore <dir>` (`pg_restore --clean --if-exists`, one transaction per database), against a running postgres whose
+   roles and databases exist.
 2. Restart Kratos and Hydra, then re-run client registration: Hydra's clients and their secrets come back as of the
    dump, so an app added or re-keyed since is missing or stale until the portal registers again.
 

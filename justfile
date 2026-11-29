@@ -129,16 +129,23 @@ e2e:
     cd e2e
     AUTH_REGISTRY="$registry" AUTH_VERSION="$version" bash validate.sh
 
-# one-shot custom-format pg_dump of the kratos and hydra databases into <dir>, from a running deploy/example stack
+# the example stack's database tooling is deploy/example/pg-major-upgrade.sh; these wrap it. compose is a COMPOSE_FILE-style
+# colon-separated list, so an override file can ride along.
+# one-shot custom-format pg_dump of the kratos and hydra databases into <dir>, from a running stack
 backup dir compose="deploy/example/compose.yml":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    umask 077
-    mkdir -p "{{ dir }}"
-    for db in kratos hydra; do
-      docker compose -f "{{ compose }}" exec -T postgres pg_dump --username postgres --format custom --dbname "$db" > "{{ dir }}/$db.dump.partial"
-    done
-    for db in kratos hydra; do mv "{{ dir }}/$db.dump.partial" "{{ dir }}/$db.dump"; done
+    bash deploy/example/pg-major-upgrade.sh backup "{{ dir }}" "{{ compose }}"
+
+# restore <dir>'s kratos.dump and hydra.dump into the running postgres (flags: see the script's header)
+restore dir compose="deploy/example/compose.yml":
+    bash deploy/example/pg-major-upgrade.sh restore "{{ dir }}" "{{ compose }}"
+
+# exact row count of every table in the kratos and hydra databases, one "<db> <table> <rows>" line each
+pg-counts compose="deploy/example/compose.yml":
+    bash deploy/example/pg-major-upgrade.sh counts "{{ compose }}"
+
+# move the stack to the postgres major its compose.yml now pins (edit the image line first); old data dir kept as docker.pre-upgrade
+pg-major-upgrade dir compose="deploy/example/compose.yml":
+    bash deploy/example/pg-major-upgrade.sh upgrade "{{ dir }}" "{{ compose }}"
 
 # favicon rasters from portal/public/favicon.svg (the repo-root favicon.svg): ico 16/32/48, touch icon 180 on white, manifest 192/512
 icons:
