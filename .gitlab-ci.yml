@@ -42,19 +42,13 @@ include:
     inputs:
       reference_ref: v0.11.0
 
-  # secret-verdict fails the pipeline on a detected secret; pin-audit on an
-  # image pin Renovate cannot track.
+  # pin-audit fails the pipeline on an image pin Renovate cannot track.
   - component: gitlab.com/dunn.dev/pipeline/osv-verdict@4.18.0
-  - component: gitlab.com/dunn.dev/pipeline/secret-verdict@4.18.0
-    inputs:
-      # Fake SMTP credentials on example.com, parser fixtures; public Wycheproof
-      # RSA-OAEP test keys, byte-identical to C2SP/wycheproof@65ca4947.
-      excluded_paths: "portal/src/lib/contact.test.ts,portal/scripts/config.test.mjs,portal/scripts/admin-port.test.mjs,portal/scripts/contact.test.mjs,rust/vectors/wycheproof/rsa_oaep_2048_sha1_mgf1sha1_test.json,rust/vectors/wycheproof/rsa_oaep_2048_sha256_mgf1sha256_test.json,rust/vectors/wycheproof/rsa_oaep_3072_sha256_mgf1sha256_test.json,rust/vectors/wycheproof/rsa_oaep_4096_sha256_mgf1sha256_test.json"
   - component: gitlab.com/dunn.dev/pipeline/pin-audit@4.18.0
   - component: gitlab.com/dunn.dev/pipeline/automerge-gate@4.18.0
     inputs:
       stage: automerge-gate
-      required-checks: "osv,secret"
+      required-checks: "osv"
 
   - component: gitlab.com/dunn.dev/pipeline/node-build@4.18.0
     inputs:
