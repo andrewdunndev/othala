@@ -12,7 +12,7 @@
 
 # ----- Stage 1: build -----
 # UBI 10 nodejs-24: the runtime image is -minimal and has no npm.
-FROM registry.access.redhat.com/ubi10/nodejs-24:10.3@sha256:e350838f5a1d54d13a62bea13c1b0728b6ccb1a6d0fff2d8fcd588cd7a143691 AS build
+FROM registry.access.redhat.com/ubi10/nodejs-24:10.3@sha256:2bd1585c1bb22610b054ddcc30f2aa73a726cf8e90a93bc6e3cdf94e94273e3d AS build
 
 WORKDIR /src
 USER root
