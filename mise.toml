@@ -7,4 +7,4 @@ just = "1.59.0"
 jq = "1.7"
 # the fuzz tier's runner (built from source on the host triple: the only prebuilt Linux asset is musl, which defaults --target to musl; the justfile pins the nightly it runs under)
 "cargo:cargo-fuzz" = "0.13.2"
-"github:EmbarkStudios/cargo-deny" = "0.22.2"
+"github:EmbarkStudios/cargo-deny" = "0.22.3"
