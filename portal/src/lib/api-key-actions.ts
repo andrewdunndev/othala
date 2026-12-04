@@ -3,7 +3,8 @@
 
 import type { Identity } from './types';
 import type { ApiKeyEntry } from './api-keys';
-import { MAX_API_KEYS, hashApiKey, newApiKey, readApiKeys } from './api-keys';
+import { MAX_API_KEYS, hashApiKey, keysForClient, newApiKey, readApiKeys } from './api-keys';
+import { csrfRefusal } from './csrf';
 import { cleanPasskeyName, PASSKEY_NAME_MAX } from './passkey-names';
 
 export interface ApiKeyClient {
@@ -21,7 +22,7 @@ export async function createApiKey(client: ApiKeyClient, identityId: string, cli
   const name = cleanPasskeyName(rawName);
   if (name === null) return { error: 'name' };
   const held = await client.getIdentityWithoutCredentials(identityId);
-  if (Object.keys(readApiKeys(held.metadata_admin)).length >= MAX_API_KEYS) return { error: 'limit' };
+  if (keysForClient(held.metadata_admin, clientId).length >= MAX_API_KEYS) return { error: 'limit' };
   const key = newApiKey();
   await client.patchApiKey(identityId, hashApiKey(key), { client_id: clientId, name, created_at: new Date().toISOString() });
   return { key };
@@ -37,4 +38,34 @@ export async function revokeApiKey(client: ApiKeyClient, identityId: string, cli
     if ((await entry()) === undefined) return { ok: true };
   }
   return { error: 'busy' };
+}
+
+export interface KeyFormOutcome {
+  notice: { tone: 'danger' | 'success'; text: string } | null;
+  /** Set only by a create whose write succeeded; shown once. */
+  shownKey: string | null;
+  /** True when the key list should be re-read for display. */
+  refresh: boolean;
+}
+
+/** The POST of /account/keys/<app>: verb, single-use CSRF token, then create or revoke. A failed write never carries a key. */
+export async function handleKeyForm(client: ApiKeyClient, identityId: string, clientId: string, fd: FormData): Promise<KeyFormOutcome> {
+  const action = String(fd.get('action') ?? '');
+  const verb = action === 'key-create' || action === 'key-revoke' ? action : '';
+  if (verb === '' || csrfRefusal(String(fd.get('csrf_token') ?? ''), identityId, verb) !== null) {
+    return { notice: { tone: 'danger', text: 'That form expired. Nothing was changed; try again.' }, shownKey: null, refresh: false };
+  }
+  try {
+    if (verb === 'key-create') {
+      const made = await createApiKey(client, identityId, clientId, fd.get('name'));
+      if ('key' in made) return { notice: null, shownKey: made.key, refresh: true };
+      return { notice: { tone: 'danger', text: made.error === 'limit' ? `You can hold ${MAX_API_KEYS} keys for this app. Revoke one first.` : API_KEY_NAME_HINT }, shownKey: null, refresh: false };
+    }
+    const gone = await revokeApiKey(client, identityId, clientId, fd.get('hash'));
+    if ('ok' in gone) return { notice: { tone: 'success', text: 'Key revoked.' }, shownKey: null, refresh: true };
+    return { notice: { tone: 'danger', text: gone.error === 'busy' ? 'The key could not be revoked. Try again.' : 'That key was not found.' }, shownKey: null, refresh: false };
+  } catch (err) {
+    console.error('[othala/api-keys] write failed:', (err as Error)?.message ?? err);
+    return { notice: { tone: 'danger', text: 'This is not responding right now. Nothing was changed; try again in a minute.' }, shownKey: null, refresh: false };
+  }
 }

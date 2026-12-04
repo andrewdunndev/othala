@@ -1,9 +1,13 @@
 // Invariant: create writes before it returns a key and stores only its hash; revoke removes only the caller's own key for this app and confirms it by re-reading.
 
-import { describe, it, expect, vi } from 'vitest';
-import { createApiKey, revokeApiKey, type ApiKeyClient } from './api-key-actions';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createApiKey, revokeApiKey, handleKeyForm, type ApiKeyClient } from './api-key-actions';
+import { _resetForTests, signToken } from './csrf';
+import { decideAccess } from './gate';
 import { hashApiKey, MAX_API_KEYS } from './api-keys';
-import { identity } from './test-builders';
+import { identity, withTotp } from './test-builders';
+import type { ClientManifest } from './manifests';
 
 const entry = (client_id = 'keysvc') => ({ client_id, name: 'laptop', created_at: '2026-12-01T10:00:00.000Z' });
 
@@ -38,9 +42,15 @@ describe('createApiKey', () => {
     expect(await createApiKey(client, 'u1', 'keysvc', '')).toEqual({ error: 'name' });
     expect(await createApiKey(client, 'u1', 'keysvc', 'x'.repeat(41))).toEqual({ error: 'name' });
     const full = fake(Object.fromEntries(Array.from({ length: MAX_API_KEYS }, (_, i) => [String(i).padStart(64, '0'), entry('other')])));
-    expect(await createApiKey(full.client, 'u1', 'keysvc', 'one more')).toEqual({ error: 'limit' });
+    const fullHere = fake(Object.fromEntries(Array.from({ length: MAX_API_KEYS }, (_, i) => [String(i).padStart(64, '0'), entry()])));
+    expect(await createApiKey(fullHere.client, 'u1', 'keysvc', 'one more')).toEqual({ error: 'limit' });
+    expect(fullHere.client.patchApiKey).not.toHaveBeenCalled();
     expect(client.patchApiKey).not.toHaveBeenCalled();
-    expect(full.client.patchApiKey).not.toHaveBeenCalled();
+  });
+
+  it('counts only this app\'s keys: another app\'s keys never block a create', async () => {
+    const full = fake(Object.fromEntries(Array.from({ length: MAX_API_KEYS }, (_, i) => [String(i).padStart(64, '0'), entry('other')])));
+    expect(await createApiKey(full.client, 'u1', 'keysvc', 'one more')).toHaveProperty('key');
   });
 
   it('returns no key when the write fails', async () => {
@@ -75,5 +85,71 @@ describe('revokeApiKey', () => {
     const twice = fake({ [H]: entry() }, { stickyRevoke: 2 });
     expect(await revokeApiKey(twice.client, 'u1', 'keysvc', H)).toEqual({ error: 'busy' });
     expect(twice.client.patchApiKey).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('handleKeyForm', () => {
+  const H = 'a'.repeat(64);
+  beforeEach(() => {
+    _resetForTests();
+    process.env['CSRF_SECRET'] = 'a-test-secret-that-is-at-least-32-chars!!';
+  });
+  const form = (fields: Record<string, string>) => new URLSearchParams(fields) as unknown as FormData;
+
+  it('creates with a fresh token and shows the key once', async () => {
+    const { client, store } = fake();
+    const out = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: signToken('u1', 'key-create'), name: 'laptop' }));
+    expect(out.shownKey).toMatch(/^oth_/);
+    expect(out.refresh).toBe(true);
+    expect(Object.keys(store)).toHaveLength(1);
+  });
+
+  it('a replayed token, a wrong verb and an unknown verb write nothing and show no key', async () => {
+    const { client } = fake();
+    const token = signToken('u1', 'key-create');
+    await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: token, name: 'one' }));
+    client.patchApiKey.mockClear();
+    const replay = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: token, name: 'two' }));
+    const wrongVerb = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-revoke', csrf_token: signToken('u1', 'key-create'), hash: H }));
+    const unknown = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'delete-all', csrf_token: signToken('u1', 'key-create') }));
+    for (const out of [replay, wrongVerb, unknown]) expect(out).toMatchObject({ shownKey: null, refresh: false, notice: { tone: 'danger' } });
+    expect(client.patchApiKey).not.toHaveBeenCalled();
+  });
+
+  it('refuses to revoke another app\'s key through the form', async () => {
+    const { client, store } = fake({ [H]: entry('other') });
+    const out = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-revoke', csrf_token: signToken('u1', 'key-revoke'), hash: H }));
+    expect(out.notice).toMatchObject({ tone: 'danger', text: 'That key was not found.' });
+    expect(store[H]).toBeDefined();
+  });
+
+  it('a failed write renders no key and no refresh', async () => {
+    const { client } = fake();
+    client.patchApiKey.mockRejectedValueOnce(new Error('kratos down'));
+    const out = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: signToken('u1', 'key-create'), name: 'laptop' }));
+    expect(out).toMatchObject({ shownKey: null, refresh: false, notice: { tone: 'danger' } });
+  });
+
+  it('names the per-app cap', async () => {
+    const { client } = fake(Object.fromEntries(Array.from({ length: MAX_API_KEYS }, (_, i) => [String(i).padStart(64, '0'), entry()])));
+    const out = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: signToken('u1', 'key-create'), name: 'x' }));
+    expect(out.notice?.text).toContain(`${MAX_API_KEYS} keys for this app`);
+  });
+});
+
+describe('the page gate', () => {
+  const app = { clientId: 'keysvc', accessGroups: [], groupRoleMap: {}, roles: [], skipAccessCheck: true } as unknown as ClientManifest;
+  const aal1 = { authenticator_assurance_level: 'aal1' as const, authentication_methods: [{ method: 'password' as const }] };
+
+  it('a second-factor holder at aal1 steps up only when the identity carries its credentials', () => {
+    const held = withTotp(identity());
+    expect(decideAccess(held, { app }, aal1)).toEqual({ stepUp: true });
+    expect(decideAccess(identity(), { app }, aal1)).toEqual({ allow: true });
+  });
+
+  it('the page reads the identity for decideAccess with credentials (getIdentity), not without', () => {
+    const page = readFileSync(new URL('../pages/account/keys/[app].astro', import.meta.url), 'utf8');
+    expect(page).toMatch(/identity = await getIdentity\(identityId\)/);
+    expect(page.indexOf('await getIdentity(identityId)')).toBeLessThan(page.indexOf('decideAccess('));
   });
 });

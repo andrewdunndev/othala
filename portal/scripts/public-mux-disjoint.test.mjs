@@ -1,11 +1,11 @@
-// Invariant: the public mux never exposes admin-listener POST endpoints.
+// Invariant: the public mux never exposes admin-listener endpoints (POST or GET).
 
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ADMIN_POST } from '../src/server/listen.ts';
+import { ADMIN_GET, ADMIN_POST } from '../src/server/listen.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pagesDir = join(here, '..', 'src', 'pages');
@@ -34,14 +34,14 @@ function routeForFile(file) {
   return '/' + rel;
 }
 
-test('no src/pages/ file resolves to an admin-listener-only POST route', () => {
+test('no src/pages/ file resolves to an admin-listener-only route (GET or POST)', () => {
   const files = walk(pagesDir).filter((f) => PAGE_EXT.test(f));
   assert.ok(files.length > 0, 'expected to find page files under src/pages/');
 
   const offenders = [];
   for (const file of files) {
     const route = routeForFile(file);
-    if (ADMIN_POST.has(route)) {
+    if (ADMIN_POST.has(route) || ADMIN_GET.has(route)) {
       offenders.push(`${relative(pagesDir, file)} -> ${route}`);
     }
   }
@@ -50,7 +50,7 @@ test('no src/pages/ file resolves to an admin-listener-only POST route', () => {
     offenders,
     [],
     'A src/pages/ file resolves to an admin-listener-only route (would expose ' +
-      'the unauthenticated POST fan-out on the public port): ' +
+      'an admin-listener handler on the public port): ' +
       offenders.join(', '),
   );
 });

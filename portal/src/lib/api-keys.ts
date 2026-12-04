@@ -15,7 +15,7 @@ export interface ApiKeyEntry {
 
 export const API_KEY_PREFIX = 'oth_';
 export const API_KEY_HASH_RE = /^[0-9a-f]{64}$/;
-/** Keys per identity, enforced at create. */
+/** Keys per identity per app, enforced at create. */
 export const MAX_API_KEYS = 10;
 
 /** A new key: the prefix and 32 random bytes, base64url. */

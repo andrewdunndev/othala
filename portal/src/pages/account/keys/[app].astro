@@ -9,12 +9,12 @@ Astro.response.headers.set('Pragma', 'no-cache');
 
 import FocusPage from '../../../components/FocusPage.astro';
 import { browserFlows, getSession } from '../../../lib/kratos';
-import { getIdentityWithoutCredentials, patchApiKey } from '../../../lib/admin-api';
+import { getIdentity, getIdentityWithoutCredentials, patchApiKey } from '../../../lib/admin-api';
 import { servingManifest } from '../../../lib/manifest-store';
 import { decideAccess } from '../../../lib/gate';
-import { csrfRefusal, signToken } from '../../../lib/csrf';
-import { keysForClient, MAX_API_KEYS } from '../../../lib/api-keys';
-import { API_KEY_NAME_HINT, createApiKey, revokeApiKey } from '../../../lib/api-key-actions';
+import { signToken } from '../../../lib/csrf';
+import { keysForClient } from '../../../lib/api-keys';
+import { API_KEY_NAME_HINT, handleKeyForm } from '../../../lib/api-key-actions';
 import type { Identity } from '../../../lib/types';
 
 const manifest = servingManifest(String(Astro.params.app ?? ''));
@@ -32,7 +32,7 @@ const identityId = session.identity.id;
 
 let identity: Identity;
 try {
-  identity = await getIdentityWithoutCredentials(identityId);
+  identity = await getIdentity(identityId);
 } catch (err) {
   console.error('[othala/api-keys] identity read failed:', (err as Error)?.message ?? err);
   return Astro.redirect('/auth/error?reason=unavailable');
@@ -45,32 +45,14 @@ let notice: { tone: 'danger' | 'success'; text: string } | null = null;
 let shownKey: string | null = null;
 
 if (Astro.request.method === 'POST') {
-  const fd = await Astro.request.formData();
-  const action = String(fd.get('action') ?? '');
-  const verb = action === 'key-create' || action === 'key-revoke' ? action : '';
-  if (verb === '' || csrfRefusal(String(fd.get('csrf_token') ?? ''), identityId, verb) !== null) {
-    notice = { tone: 'danger', text: 'That form expired. Nothing was changed; try again.' };
-  } else {
+  const out = await handleKeyForm({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, await Astro.request.formData());
+  notice = out.notice;
+  shownKey = out.shownKey;
+  if (out.refresh) {
     try {
-      if (verb === 'key-create') {
-        const made = await createApiKey({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, fd.get('name'));
-        if ('key' in made) shownKey = made.key;
-        else notice = { tone: 'danger', text: made.error === 'limit' ? `You can hold ${MAX_API_KEYS} keys. Revoke one first.` : API_KEY_NAME_HINT };
-      } else {
-        const gone = await revokeApiKey({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, fd.get('hash'));
-        notice = 'ok' in gone ? { tone: 'success', text: 'Key revoked.' } : { tone: 'danger', text: gone.error === 'busy' ? 'The key could not be revoked. Try again.' : 'That key was not found.' };
-      }
-    } catch (err) {
-      console.error('[othala/api-keys] write failed:', (err as Error)?.message ?? err);
-      shownKey = null;
-      notice = { tone: 'danger', text: 'This is not responding right now. Nothing was changed; try again in a minute.' };
-    }
-    if (notice === null || notice.tone === 'success' || shownKey !== null) {
-      try {
-        identity = await getIdentityWithoutCredentials(identityId);
-      } catch {
-        notice = { tone: 'danger', text: 'The list could not be refreshed. Reload the page.' };
-      }
+      identity = await getIdentityWithoutCredentials(identityId);
+    } catch {
+      notice = { tone: 'danger', text: 'The list could not be refreshed. Reload the page.' };
     }
   }
 }
