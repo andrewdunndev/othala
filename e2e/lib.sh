@@ -63,11 +63,24 @@ load_env() {
     while IFS= read -r line; do export "$line"; done < <(grep -hE '^[A-Za-z_][A-Za-z0-9_]*=' othala.env secrets.env)
 }
 
+# compose_up: `up -d` with one retry. Under podman a service that depends on a one-shot job (kratos and hydra on their
+# migrate job) restarts the job as its dependency while compose is starting it too; the loser fails with "internal
+# libpod error", `up` exits 125 and the rest of the stack is already running. A second `up -d` finds everything started.
+# A timeout (124) is a dependency that never went healthy: not retried.
+compose_up() {
+    local rc=0
+    timeout 300 docker compose up -d && return 0
+    rc=$?
+    [[ $rc -ne 124 ]] || return "$rc"
+    echo "  compose up exited $rc; retrying once"
+    timeout 300 docker compose up -d
+}
+
 # up_and_wait: bring the stack up and wait until the substrate and the edge answer; exits 1 with diagnostics.
 up_and_wait() {
     # Wrapped in a timeout: a never-healthy dependency makes `up -d` block until the CI limit.
     echo "  docker compose up (timeout 300s)..."
-    if ! timeout 300 docker compose up -d; then
+    if ! compose_up; then
         echo "  ✗ compose up failed or timed out — diagnostics:"
         docker compose ps || true
         docker compose logs --tail=120 || true

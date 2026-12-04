@@ -101,7 +101,9 @@ SH
     # Down again, then a plain up: under podman `up --force-recreate <services>` starts a service twice when another listed
     # service depends on it (othala, via caddy) and fails on its static IP.
     docker compose down
-    docker compose up -d
+    # Podman restarts a one-shot dependency (a migrate job) a second time while compose starts it: one start fails
+    # "internal libpod error" and `up` exits 125 with the rest running. The second `up -d` finds everything started.
+    docker compose up -d || docker compose up -d
     healthy=0
     for _ in $(seq 60); do
         # podman-compose's JSON ps differs from docker's; count "(healthy)" in the plain output. Long-runners: postgres, kratos, hydra, othala.
