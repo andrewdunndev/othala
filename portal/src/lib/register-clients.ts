@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { JsonPatch, OAuth2Client, OAuth2ClientTokenLifespans } from '@ory/client-fetch';
+import type { JsonPatch, OAuth2Client } from '@ory/client-fetch';
 import {
   droppedManifests,
   loadClientManifests,
@@ -21,7 +21,6 @@ export interface OAuth2ClientApi {
   revokeOAuth2ConsentSessions(req: { subject: string; client: string }): Promise<unknown>;
   listOAuth2ClientsRaw(req: { pageSize: number; pageToken?: string }): Promise<{ value(): Promise<OAuth2Client[]>; raw: { headers: Headers } }>;
   patchOAuth2Client(req: { id: string; jsonPatch: JsonPatch[] }): Promise<unknown>;
-  setOAuth2ClientLifespans(req: { id: string; oAuth2ClientTokenLifespans: OAuth2ClientTokenLifespans }): Promise<unknown>;
 }
 
 export interface RegisterOptions {
@@ -113,28 +112,18 @@ export function buildClientBody(
   if (m.backchannelLogoutSessionRequired) {
     body.backchannel_logout_session_required = true;
   }
+  // The PUT replaces the whole record, lifespans included, so the lifespan rides in the body and dropping the key from the
+  // manifest returns the client to Hydra's default on the next pass. A client moving from opaque to jwt starts with an empty
+  // `kid` on tokens already issued; its grants are revoked by the fingerprint change, so none survive.
   if (m.accessTokenStrategy) body.access_token_strategy = m.accessTokenStrategy;
+  if (m.accessTokenLifespan) {
+    body.authorization_code_grant_access_token_lifespan = m.accessTokenLifespan;
+    body.refresh_token_grant_access_token_lifespan = m.accessTokenLifespan;
+    body.device_authorization_grant_access_token_lifespan = m.accessTokenLifespan;
+    body.client_credentials_grant_access_token_lifespan = m.accessTokenLifespan;
+  }
   if (secret) body.client_secret = secret;
   return body;
-}
-
-/**
- * The manifest's `access_token_lifespan` on every grant a client uses. Hydra's lifespans endpoint changes only those
- * fields, while the client PUT replaces the whole record, so dropping the key from the manifest returns the client to
- * Hydra's default on the next pass. Called only when the manifest sets one.
- */
-async function applyAccessTokenLifespan(api: OAuth2ClientApi, m: ClientManifest): Promise<void> {
-  if (!m.accessTokenLifespan) return;
-  const l = m.accessTokenLifespan;
-  await api.setOAuth2ClientLifespans({
-    id: m.clientId,
-    oAuth2ClientTokenLifespans: {
-      authorization_code_grant_access_token_lifespan: l,
-      refresh_token_grant_access_token_lifespan: l,
-      device_authorization_grant_access_token_lifespan: l,
-      client_credentials_grant_access_token_lifespan: l,
-    },
-  });
 }
 
 function resolveSecret(
@@ -173,7 +162,6 @@ export async function registerClient(
     const metadata = (fp: string) => ({ ...(existing.metadata as object | null), othala: { fingerprint: fp } });
     body.metadata = metadata(changed ? stored : fingerprint);
     await api.setOAuth2Client({ id: m.clientId, oAuth2Client: body });
-    await applyAccessTokenLifespan(api, m);
     if (changed) {
       await revoke(m.clientId);
       await api.patchOAuth2Client({ id: m.clientId, jsonPatch: [{ op: 'add', path: '/metadata', value: metadata(fingerprint) }] });
@@ -182,7 +170,6 @@ export async function registerClient(
   }
   body.metadata = { othala: { fingerprint } };
   await api.createOAuth2Client({ oAuth2Client: body });
-  await applyAccessTokenLifespan(api, m);
   return { clientId: m.clientId, action: 'created' };
 }
 

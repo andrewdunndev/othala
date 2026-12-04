@@ -180,11 +180,11 @@ const SCOPE_CLAIMS: Record<string, string[]> = {
   groups: ['groups'],
 };
 
-/** The stored groups an app's manifest binds (its access groups and group_role_map keys); an app learns no others. */
-export function boundGroups(manifest: ClientManifest | undefined | null, stored: readonly string[]): string[] {
+/** The groups an app's manifest binds (its access groups and group_role_map keys) that the identity holds; an app learns no others. */
+export function boundGroups(identity: Identity | null | undefined, manifest: ClientManifest | undefined | null): string[] {
   if (!manifest) return [];
   const bound = new Set([...manifest.accessGroups, ...Object.keys(manifest.groupRoleMap)]);
-  return stored.filter((g) => bound.has(g));
+  return (extractGroups(identity?.metadata_admin) ?? []).filter((g) => bound.has(g));
 }
 
 /**
@@ -198,7 +198,7 @@ export function accessTokenGroups(
   grantedScope: readonly string[],
 ): string[] | undefined {
   if (!manifest || !isJwtClient(manifest) || !shouldEmitGroups(manifest) || !grantedScope.includes('groups')) return undefined;
-  return boundGroups(manifest, extractGroups(identity?.metadata_admin) ?? []);
+  return boundGroups(identity, manifest);
 }
 
 /** The ID-token claims for a consent; `sub` is Hydra's. Scope filtering runs last, so claim_emit cannot bypass it. */
@@ -215,7 +215,7 @@ export function composeIDTokenClaims(
 
   // An app learns only the stored groups its own manifest binds; the role's claim_emit is merged below.
   if (Array.isArray(claims.groups)) {
-    const kept = boundGroups(manifest, claims.groups as string[]);
+    const kept = boundGroups(identity, manifest);
     if (kept.length > 0) claims.groups = kept;
     else delete claims.groups;
   }

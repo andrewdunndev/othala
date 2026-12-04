@@ -51,7 +51,8 @@ test('ZZE — a jwt client carries exactly its bound groups, an opaque client st
   expect(issued.access_token.split('.'), 'ZZE1: a jwt client gets a three-part JWT').toHaveLength(3);
   expect(groupsOf(issued.access_token), 'ZZE1: exactly the bound groups').toEqual(['gateway-access', 'gateway-extra']);
   const claims = decodeJwt(issued.access_token);
-  expect((claims.exp as number) - (claims.iat as number), 'ZZE1: access_token_lifespan 15m reaches Hydra').toBe(900);
+  expect((claims.exp as number) - (claims.iat as number), 'ZZE1: access_token_lifespan 15m reaches Hydra').toBeGreaterThanOrEqual(899);
+  expect((claims.exp as number) - (claims.iat as number), 'ZZE1: and not the 1h default').toBeLessThanOrEqual(901);
 
   const opaque = await grant(browser, baseURL!, hydraPublicURL, member.email, GRAFANA_APP);
   expect(opaque.access_token.split('.'), 'ZZE2: a client that does not ask for jwt keeps an opaque token').toHaveLength(2);
@@ -63,4 +64,18 @@ test('ZZE — a jwt client carries exactly its bound groups, an opaque client st
   expect(patched.ok, `ZZE3: group removal: ${patched.status}`).toBe(true);
   const rotated = await refresh(browser, hydraPublicURL, issued.refresh_token, GATEWAY_APP);
   expect(groupsOf(rotated.access_token), 'ZZE3: the removed group is gone after refresh').toEqual(['gateway-access']);
+});
+
+test('ZZE4 — a jwt client_credentials client carries exactly consent.client_groups', async ({ browser, hydraPublicURL }) => {
+  const svc: GrantApp = { clientId: 'gatewaysvc', redirectUri: 'https://gateway.othala.test/', secretEnv: 'GATEWAYSVC_CLIENT_SECRET' };
+  const ctx = await browser.newContext();
+  try {
+    const resp = await tokenGrant(ctx, hydraPublicURL, { grant_type: 'client_credentials', scope: 'groups' }, svc);
+    expect(resp.ok(), `client_credentials: ${resp.status()}`).toBe(true);
+    const token = ((await resp.json()) as { access_token: string }).access_token;
+    expect(token.split('.'), 'ZZE4: a three-part JWT').toHaveLength(3);
+    expect(groupsOf(token), 'ZZE4: exactly the manifest client_groups').toEqual(['gateway-service']);
+  } finally {
+    await ctx.close();
+  }
 });

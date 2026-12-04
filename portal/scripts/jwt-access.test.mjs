@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import { ResponseError } from '@ory/client-fetch';
 import { invalidateManifestCache, parseManifest, setContentDir, validateClients } from '../src/lib/manifests.ts';
 import { accessTokenGroups, boundGroups } from '../src/lib/claims.ts';
-import { accessFingerprint, buildClientBody, registerClient } from '../src/lib/register-clients.ts';
+import { accessFingerprint, buildClientBody } from '../src/lib/register-clients.ts';
 import { handleAdminRequest } from '../src/server/listen.ts';
 import { acceptConsentRequest } from '../src/lib/oauth2-handlers.ts';
 import { identity, session } from '../src/lib/test-builders.ts';
@@ -32,13 +32,14 @@ consent:
   group_role_map: { gw-admin: admin }
 ${consent}`;
 
-const jwt = (opts = {}) => parseManifest(yaml({ ...opts, oidc: `  access_token_strategy: jwt\n${opts.oidc ?? ''}` }), 'gw.yaml');
+const JWT = '  access_token_strategy: jwt\n  access_token_lifespan: 15m\n';
+const jwt = (opts = {}) => parseManifest(yaml({ ...opts, oidc: `${JWT}${opts.oidc ?? ''}` }), 'gw.yaml');
 const opaque = () => parseManifest(yaml(), 'gw.yaml');
 const GROUPS = ['gw-access', 'gw-admin', 'unrelated', 'other-app'];
 const who = (groups) => ({ ...identity({ id: 'sub-1', username: 'ada', email: 'a@x.test', displayName: 'Ada', metadataAdmin: { groups } }) });
 
 test('parse: strategy, lifespan and client_groups are read; absent means empty', () => {
-  const m = jwt({ oidc: '  access_token_lifespan: 15m\n', grants: ['client_credentials'], consent: '  client_groups: [svc-a, svc-b]\n' });
+  const m = jwt({ grants: ['client_credentials'], consent: '  client_groups: [svc-a, svc-b]\n' });
   assert.equal(m.accessTokenStrategy, 'jwt');
   assert.equal(m.accessTokenLifespan, '15m');
   assert.deepEqual(m.clientGroups, ['svc-a', 'svc-b']);
@@ -46,13 +47,21 @@ test('parse: strategy, lifespan and client_groups are read; absent means empty',
 });
 
 test('lint: a bad strategy, lifespan or client group, and client_groups without jwt and client_credentials, are findings', () => {
-  assert.deepEqual(validateClients([jwt({ oidc: '  access_token_lifespan: 15m\n' })]), []);
+  assert.deepEqual(validateClients([jwt()]), []);
   const bad = (m) => validateClients([m]).join('\n');
   assert.match(bad(parseManifest(yaml({ oidc: '  access_token_strategy: hs256\n' }), 'gw.yaml')), /must be jwt or opaque/);
-  assert.match(bad(jwt({ oidc: '  access_token_lifespan: soon\n' })), /duration/);
+  assert.match(bad(parseManifest(yaml({ oidc: '  access_token_lifespan: soon\n' }), 'gw.yaml')), /duration/);
   assert.match(bad(jwt({ grants: ['client_credentials'], consent: '  client_groups: [Bad_Group]\n' })), /GROUP_RE|must match/);
   assert.match(bad(jwt({ consent: '  client_groups: [svc]\n' })), /client_credentials/);
   assert.match(bad(parseManifest(yaml({ grants: ['client_credentials'], consent: '  client_groups: [svc]\n' }), 'gw.yaml')), /jwt/);
+});
+
+test('lint: a jwt client needs a lifespan and the groups scope, a zero lifespan and a non-list client_groups are rejected', () => {
+  const bad = (text) => validateClients([parseManifest(text, 'gw.yaml')]).join('\n');
+  assert.match(bad(yaml({ oidc: '  access_token_strategy: jwt\n' })), /needs oidc.access_token_lifespan/);
+  assert.match(bad(yaml({ oidc: JWT }).replace('openid groups offline_access', 'openid offline_access')), /groups in oidc.scope/);
+  assert.match(bad(yaml({ oidc: '  access_token_lifespan: 0s\n' })), /duration/);
+  assert.match(bad(yaml({ oidc: JWT, consent: '  client_groups: svc\n' })), /must be a list/);
 });
 
 test('buildClientBody forwards the strategy (the PUT replaces the record) and omits it when unset', () => {
@@ -71,44 +80,22 @@ test('fingerprint: unchanged for a client that does not ask for jwt; a strategy 
   assert.notEqual(cc('a'), cc('b'));
 });
 
-function lifespanApi(existing) {
-  const calls = { order: [], lifespans: [] };
-  return {
-    calls,
-    async getOAuth2Client() {
-      if (existing) return { client_id: 'gw' };
-      throw new ResponseError(new Response('', { status: 404 }), 'nf');
-    },
-    async createOAuth2Client() { calls.order.push('create'); },
-    async setOAuth2Client() { calls.order.push('set'); },
-    async setOAuth2ClientLifespans(r) { calls.order.push('lifespans'); calls.lifespans.push(r); },
-    async patchOAuth2Client() {},
-  };
-}
-
-test('registrar: the lifespan lands after the create or PUT on every grant, and is never called when unset', async () => {
-  for (const existing of [false, true]) {
-    const api = lifespanApi(existing);
-    await registerClient(api, jwt({ oidc: '  access_token_lifespan: 15m\n' }), 's', async () => {});
-    assert.deepEqual(api.calls.order, [existing ? 'set' : 'create', 'lifespans']);
-    assert.deepEqual(api.calls.lifespans[0], {
-      id: 'gw',
-      oAuth2ClientTokenLifespans: {
-        authorization_code_grant_access_token_lifespan: '15m',
-        refresh_token_grant_access_token_lifespan: '15m',
-        device_authorization_grant_access_token_lifespan: '15m',
-        client_credentials_grant_access_token_lifespan: '15m',
-      },
-    });
-    const none = lifespanApi(existing);
-    await registerClient(none, jwt(), 's', async () => {});
-    assert.deepEqual(none.calls.lifespans, []);
+test('buildClientBody puts the lifespan on every grant the client uses, and omits it when unset (the PUT then clears it)', () => {
+  const body = buildClientBody(jwt(), 's');
+  for (const k of ['authorization_code', 'refresh_token', 'device_authorization', 'client_credentials']) {
+    assert.equal(body[`${k}_grant_access_token_lifespan`], '15m', k);
   }
+  const none = buildClientBody(opaque(), 's');
+  assert.deepEqual(Object.keys(none).filter((k) => k.endsWith('_lifespan')), []);
+});
+
+test('fingerprint: golden digest of an opaque manifest, so the shape cannot drift and revoke every grant', () => {
+  assert.equal(accessFingerprint(opaque()), '0fa68b985b0deb37e42382fb3b786551e568fa807496d2602a497f67fcbcf736');
 });
 
 test('claims: groups are exactly the bound set, role claim_emit and unbound groups excluded', () => {
   const m = jwt();
-  assert.deepEqual(boundGroups(m, GROUPS), ['gw-access', 'gw-admin']);
+  assert.deepEqual(boundGroups(who(GROUPS), m), ['gw-access', 'gw-admin']);
   assert.deepEqual(accessTokenGroups(who(GROUPS), m, ['openid', 'groups']), ['gw-access', 'gw-admin']);
   assert.deepEqual(accessTokenGroups(who(['unrelated']), m, ['groups']), [], 'none bound is an explicit empty array');
 });
@@ -134,7 +121,7 @@ function serve(text) {
   invalidateManifestCache();
 }
 
-async function hook({ clientId = 'gw', grant, groups = GROUPS, sessions = [session()], scopes = ['openid', 'groups'], extra = { keep: 1 }, idExt = { nonce2: 'x' } }) {
+async function hook({ clientId = 'gw', grant, groups = GROUPS, sessions = [session()], scopes = ['openid', 'groups'], extra = { keep: 1 }, idExt = { nonce2: 'x' }, identityResult }) {
   process.env.RECOVERY_GATE_SECRET = 'gate-secret';
   const body = JSON.stringify({
     session: { extra, id_token: { subject: 'sub-1', id_token_claims: { ext: idExt } } },
@@ -143,13 +130,14 @@ async function hook({ clientId = 'gw', grant, groups = GROUPS, sessions = [sessi
   const req = Readable.from([Buffer.from(body)]);
   Object.assign(req, { method: 'POST', url: '/admin/token-hook', headers: { authorization: 'Bearer gate-secret' } });
   const res = { statusCode: 0, body: '', writeHead(c) { this.statusCode = c; }, end(b) { if (b) this.body += b; } };
-  const client = { listSessions: async () => sessions, getIdentity: async () => who(groups) };
+  const thrower = (v) => async () => { if (v instanceof Error) throw v; return v; };
+  const client = { listSessions: thrower(sessions), getIdentityWithoutCredentials: thrower(identityResult ?? who(groups)) };
   await handleAdminRequest(req, res, client);
   return res;
 }
 
 test('hook: a jwt refresh returns the live bound groups and echoes the other extra and ID-token claims', async () => {
-  serve(yaml({ oidc: '  access_token_strategy: jwt\n' }));
+  serve(yaml({ oidc: JWT }));
   const res = await hook({ grant: 'refresh_token' });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(JSON.parse(res.body), { session: { access_token: { keep: 1, groups: ['gw-access', 'gw-admin'] }, id_token: { nonce2: 'x' } } });
@@ -158,22 +146,29 @@ test('hook: a jwt refresh returns the live bound groups and echoes the other ext
 });
 
 test('hook: a jwt refresh keeps the session refusal, and fails closed when the identity cannot be read', async () => {
-  serve(yaml({ oidc: '  access_token_strategy: jwt\n' }));
+  serve(yaml({ oidc: JWT }));
   assert.equal((await hook({ grant: 'refresh_token', sessions: [] })).statusCode, 403);
+  assert.equal((await hook({ grant: 'refresh_token', sessions: new Error('kratos down') })).statusCode, 403);
+  assert.equal((await hook({ grant: 'refresh_token', identityResult: new Error('kratos down') })).statusCode, 403);
+});
+
+test('hook: a refresh for a client with no served manifest is refused when its session already carries groups', async () => {
+  serve(yaml());
+  assert.equal((await hook({ grant: 'refresh_token', clientId: 'unknown', extra: { groups: ['gw-access'] } })).statusCode, 403);
+  assert.equal((await hook({ grant: 'refresh_token', clientId: 'unknown', extra: {} })).statusCode, 204);
 });
 
 test('hook: an opaque client, other grants and a jwt client without the groups scope stay 204', async () => {
   serve(yaml());
   assert.equal((await hook({ grant: 'refresh_token' })).statusCode, 204);
-  serve(yaml({ oidc: '  access_token_strategy: jwt\n' }));
+  serve(yaml({ oidc: JWT }));
   assert.equal((await hook({ grant: 'authorization_code' })).statusCode, 204);
   assert.equal((await hook({ grant: 'refresh_token', scopes: ['openid'] })).statusCode, 204);
   assert.equal((await hook({ grant: 'client_credentials' })).statusCode, 204, 'no client_groups declared');
-  assert.equal((await hook({ grant: 'refresh_token', clientId: 'unknown' })).statusCode, 204);
 });
 
 test('hook: client_credentials on a jwt client gets exactly consent.client_groups, with no identity lookup', async () => {
-  serve(yaml({ oidc: '  access_token_strategy: jwt\n', grants: ['client_credentials'], consent: '  client_groups: [svc-a, svc-b]\n' }));
+  serve(yaml({ oidc: JWT, grants: ['client_credentials'], consent: '  client_groups: [svc-a, svc-b]\n' }));
   const res = await hook({ grant: 'client_credentials' });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(JSON.parse(res.body), { session: { access_token: { groups: ['svc-a', 'svc-b'] } } });

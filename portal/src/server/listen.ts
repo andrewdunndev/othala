@@ -7,7 +7,7 @@
 
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { getIdentity, listSessions, revokeSession, prunePasskeyNames, listIdentitiesWithCredentials, patchGrantsRevoked } from '../lib/admin-api';
+import { getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, listIdentitiesWithCredentials, patchGrantsRevoked } from '../lib/admin-api';
 import { revokeThenStamp, startGrantSweep, SWEEP_INTERVAL_MS } from '../lib/grant-reconcile';
 import { revokeHydraSessions } from '../lib/revoke';
 import { decideAccess } from '../lib/gate';
@@ -17,7 +17,7 @@ import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL } from '../lib/constants';
 import type { Identity } from '../lib/types';
 import { upstream } from '../lib/oauth2-handlers';
 import { accessTokenGroups } from '../lib/claims';
-import { isJwtClient, shouldEmitGroups } from '../lib/manifests';
+import { isJwtClient } from '../lib/manifests';
 import { servingManifest } from '../lib/manifest-store';
 import { adminBindHost } from './startup-env';
 
@@ -26,7 +26,7 @@ const HOST = '0.0.0.0';
 const ADMIN_PORT = 4431; // Kratos webhooks in kratos.yml target this port
 
 /** The Kratos admin client the hooks call; a parameter so tests can stand in a stub. */
-const ADMIN_CLIENT = { getIdentity, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
+const ADMIN_CLIENT = { getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
 type AdminClient = typeof ADMIN_CLIENT;
 type Handler = (req: IncomingMessage, res: ServerResponse, client?: AdminClient) => unknown;
 type Verdict = { refuse: boolean; admin?: boolean; reason: string };
@@ -358,7 +358,7 @@ export async function handleTokenHook(req: IncomingMessage, res: ServerResponse,
   const jwt = isJwtClient(manifest);
   if (grants.includes('client_credentials')) {
     // No user here: a jwt service client's groups are the manifest's, never a lookup.
-    if (!jwt || !manifest || !shouldEmitGroups(manifest) || manifest.clientGroups.length === 0) return allow();
+    if (!jwt || !manifest || manifest.clientGroups.length === 0) return allow();
     return sendJson(res, 200, { session: { access_token: { groups: manifest.clientGroups } } });
   }
   if (!grants.includes('refresh_token')) return allow();
@@ -373,11 +373,13 @@ export async function handleTokenHook(req: IncomingMessage, res: ServerResponse,
     return deny(`session lookup failed: ${(err as Error)?.message ?? err}`);
   }
   if (!live) return deny('no active session');
+  // No manifest but a groups claim already on the session: the app is gone or quarantined, and its token must not be re-minted.
+  if (!manifest && body?.session?.extra && 'groups' in body.session.extra) return deny('groups claim on a client with no served manifest');
   if (!jwt) return allow();
   // A jwt client's groups are recomputed from the live identity, so a removed group is gone at the next refresh.
   let groups;
   try {
-    groups = accessTokenGroups(await client.getIdentity(sub), manifest, body.request.granted_scopes ?? []);
+    groups = accessTokenGroups(await client.getIdentityWithoutCredentials(sub), manifest, body.request.granted_scopes ?? []);
   } catch (err) {
     return deny(`identity lookup failed: ${(err as Error)?.message ?? err}`);
   }

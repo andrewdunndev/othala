@@ -45,6 +45,8 @@ export interface ClientManifest {
   accessTokenLifespan: string;
   /** Groups a client_credentials token carries; `consent.client_groups`, each matching GROUP_RE. Used only with the jwt strategy. */
   clientGroups: string[];
+  /** `consent.client_groups` is present but not a list. */
+  clientGroupsMalformed?: boolean;
   /** Disables the access gate for this app. */
   skipAccessCheck: boolean;
   /** An OIDC client that takes an aal1 passkey session where it would ask for step-up. Portal policy: only the app gate reads it. */
@@ -280,6 +282,7 @@ export function parseManifest(yamlText: string, filename: string): ClientManifes
     accessTokenStrategy: o.access_token_strategy ? String(o.access_token_strategy) : '',
     accessTokenLifespan: o.access_token_lifespan ? String(o.access_token_lifespan) : '',
     clientGroups: Array.isArray(c.client_groups) ? c.client_groups.map(String) : [],
+    clientGroupsMalformed: c.client_groups !== undefined && !Array.isArray(c.client_groups),
     skipAccessCheck: readFlag(c, 'skip_access_check', file) ?? false,
     skipStepUp: readFlag(c, 'skip_step_up', file) ?? false,
     sourcePath: file,
@@ -501,8 +504,15 @@ export function validateClients(set: ClientManifest[]): string[] {
     if (!['', 'jwt', 'opaque'].includes(cm.accessTokenStrategy)) {
       errs.push(`${src}: oidc.access_token_strategy ${JSON.stringify(cm.accessTokenStrategy)} must be jwt or opaque`);
     }
-    if (cm.accessTokenLifespan !== '' && !LIFESPAN_RE.test(cm.accessTokenLifespan)) {
+    if (cm.accessTokenLifespan !== '' && (!LIFESPAN_RE.test(cm.accessTokenLifespan) || /^(0+(\.0+)?[a-zµ]+)+$/.test(cm.accessTokenLifespan))) {
       errs.push(`${src}: oidc.access_token_lifespan ${JSON.stringify(cm.accessTokenLifespan)} must be a duration such as 15m or 1h30m`);
+    }
+    if (cm.clientGroupsMalformed) errs.push(`${src}: consent.client_groups must be a list of group names`);
+    if (isJwtClient(cm)) {
+      if (cm.accessTokenLifespan === '') {
+        errs.push(`${src}: oidc.access_token_strategy: jwt needs oidc.access_token_lifespan (a JWT cannot be revoked, so its lifetime is the bound)`);
+      }
+      if (!cm.scopes.includes('groups')) errs.push(`${src}: oidc.access_token_strategy: jwt needs groups in oidc.scope (the claim is gated on it)`);
     }
     for (const g of cm.clientGroups) {
       if (!GROUP_RE.test(g)) errs.push(`${src}: consent.client_groups ${JSON.stringify(g)} must match ${GROUP_RE}`);
