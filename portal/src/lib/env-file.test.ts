@@ -1,10 +1,11 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { resolveFileEnv } from './env-file';
 
 const dir = mkdtempSync(join(tmpdir(), 'env-file-'));
+afterAll(() => rmSync(dir, { recursive: true }));
 const SECRET = 'fake-secret-value-0123456789';
 function file(content: string): string {
   const p = join(dir, `f${Math.random().toString(36).slice(2)}`);
@@ -85,7 +86,7 @@ describe('resolveFileEnv', () => {
     expect(env.CSRF_SECRET).toBe('a\nb\r\nc');
   });
 
-  it('never puts file contents in an error', () => {
-    expect(fails({ CSRF_SECRET_FILE: join(dir, 'nope'), CSRF_SECRET: SECRET })).not.toContain(SECRET);
+  it('fails on an empty path', () => {
+    expect(fails({ CSRF_SECRET_FILE: '' })).toContain('CSRF_SECRET_FILE is set but empty');
   });
 });

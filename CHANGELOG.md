@@ -10,7 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Added
 
-- Any secret variable (`*_SECRET`, `*_PASS`, `*_PASSWORD`, `*_URI`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an unreadable or empty file; one trailing newline is stripped.
+- Any secret variable (a name ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an empty path or an unreadable or empty file; one trailing newline is stripped.
 
 ### Changed
 

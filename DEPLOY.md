@@ -42,7 +42,7 @@ docker compose up -d
 
 For an OIDC app added later, copy only its `<CLIENT_ID>_CLIENT_SECRET` line from a new `gen-secrets` run.
 
-Any secret variable (`*_SECRET`, `*_PASS`, `*_PASSWORD`, `*_URI`) also accepts `<VAR>_FILE`, the path of a mounted file such as `/run/secrets/csrf_secret`, instead of the value. Set one or the other: both, an unreadable file, or an empty file stops startup. One trailing newline is stripped.
+Any secret variable (names ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`) also accepts `<VAR>_FILE`, the path of a mounted file such as `/run/secrets/csrf_secret`, instead of the value. Set one or the other: both, an empty path, an unreadable file, or an empty file stops startup. One trailing newline is stripped. Mount the file for both the config one-shot and the portal.
 
 ## The first admin
 

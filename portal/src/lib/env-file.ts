@@ -9,13 +9,14 @@ export function resolveFileEnv(env: Record<string, string | undefined> = process
   for (const fileVar of Object.keys(env)) {
     const name = fileVar.slice(0, -'_FILE'.length);
     const path = env[fileVar];
-    if (!fileVar.endsWith('_FILE') || !SECRET_NAME.test(name) || !path) continue;
-    if (env[name]) throw new Error(`${name} and ${fileVar} are both set; set only one`);
+    if (!fileVar.endsWith('_FILE') || !SECRET_NAME.test(name) || path === undefined) continue;
+    if (path === '') throw new Error(`${fileVar} is set but empty`);
+    if (env[name] !== undefined) throw new Error(`${name} and ${fileVar} are both set; set only one`);
     let value: string;
     try {
       value = readFileSync(path, 'utf8').replace(/\r?\n$/, '');
-    } catch {
-      throw new Error(`${fileVar}: cannot read ${path}`);
+    } catch (err) {
+      throw new Error(`${fileVar}: cannot read ${path} (${(err as NodeJS.ErrnoException).code ?? 'error'})`);
     }
     if (value === '') throw new Error(`${fileVar}: ${path} is empty`);
     env[name] = value;
