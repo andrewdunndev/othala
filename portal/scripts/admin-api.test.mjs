@@ -128,14 +128,14 @@ test('patchAdminMarker/revoke: no PATCH when the admin key or metadata_admin is 
   }
 });
 
-test('updateIdentity keeps a deactivated person deactivated', async () => {
+test('updateIdentity is a patch, so a deactivated person stays deactivated and no state is written', async () => {
   mockFetchSequence([
     { body: kratosIdentity({ id: 'u6', traits: {}, schema_id: 'family', state: 'inactive', metadata_admin: {} }) },
     { body: kratosIdentity({ id: 'u6', traits: {}, state: 'inactive' }) },
   ]);
   await updateIdentity('u6', { traits: { username: 'robin' }, metadataAdmin: { groups: ['family'] } });
-  assert.equal(capturedCalls[1].opts.method, 'PUT');
-  assert.equal(JSON.parse(capturedCalls[1].opts.body).state, 'inactive');
+  assert.equal(capturedCalls[1].opts.method, 'PATCH');
+  assert.ok(JSON.parse(capturedCalls[1].opts.body).every((op) => !op.path.startsWith('/state')));
 });
 
 test('patchPrerequisites: no PATCH when clearing a list that was never stored', async () => {
@@ -201,45 +201,42 @@ test('listIdentities: a repeated page token is an error, not an endless loop', a
 });
 
 const PIC = avatarOf('png');
-const savedMetadata = () => JSON.parse(capturedCalls[1].opts.body).metadata_admin;
 const updateAgainst = async (stored, input = { groups: ['family'], roles: { wiki: 'viewer' } }) => {
   mockFetchSequence([
     { body: kratosIdentity({ id: 'u10', traits: {}, schema_id: 'family', metadata_admin: stored }) },
     { body: kratosIdentity({ id: 'u10', traits: {} }) },
   ]);
   await updateIdentity('u10', { traits: { username: 'robin' }, metadataAdmin: input });
-  return savedMetadata();
+  return JSON.parse(capturedCalls[1].opts.body);
 };
 
-test('updateIdentity carries admin, avatar, passkey names and prerequisites from the identity it reads, not the caller', async () => {
-  const saved = await updateAgainst({
+test('updateIdentity patches traits, groups and roles only: no other mark is written, so none is undone', async () => {
+  const ops = await updateAgainst({
     groups: ['old'],
     roles: { old: 'x' },
     admin: true,
     avatar: PIC,
     passkeyNames: { 'abcd01': 'Laptop' },
     prerequisites: ['tailscale'],
+    api_keys: { ['a'.repeat(64)]: { client_id: 'keysvc', name: 'laptop', created_at: '2026-12-01T10:00:00.000Z' } },
   });
-  assert.deepEqual(saved.groups, ['family']);
-  assert.deepEqual(saved.roles, { wiki: 'viewer' });
-  assert.equal(saved.admin, true);
-  assert.deepEqual(saved.avatar, PIC);
-  assert.deepEqual(saved.passkeyNames, { 'abcd01': 'Laptop' });
-  assert.deepEqual(saved.prerequisites, ['tailscale']);
+  assert.deepEqual(ops, [
+    { op: 'replace', path: '/traits', value: { username: 'robin' } },
+    { op: 'add', path: '/metadata_admin/groups', value: ['family'] },
+    { op: 'add', path: '/metadata_admin/roles', value: { wiki: 'viewer' } },
+  ]);
 });
 
-test('updateIdentity does not restore an admin marker that was revoked since the caller read the person', async () => {
-  const saved = await updateAgainst({ groups: ['family'] });
-  assert.ok(!('admin' in saved));
+test('updateIdentity removes a stored roles map the form cleared, and only when one is stored', async () => {
+  assert.deepEqual((await updateAgainst({ groups: ['family'], roles: { wiki: 'viewer' } }, { groups: ['family'] })).map((o) => o.op + ' ' + o.path), [
+    'replace /traits',
+    'add /metadata_admin/groups',
+    'remove /metadata_admin/roles',
+  ]);
+  assert.deepEqual((await updateAgainst({ groups: ['family'] }, { groups: ['family'] })).map((o) => o.path), ['/traits', '/metadata_admin/groups']);
 });
 
-test('updateIdentity drops a malformed stored avatar and keeps the rest', async () => {
-  const saved = await updateAgainst({ groups: ['family'], avatar: { ...PIC, type: 'image/svg+xml' }, passkeyNames: { 'abcd01': 'Laptop' } });
-  assert.ok(!('avatar' in saved));
-  assert.deepEqual(saved.passkeyNames, { 'abcd01': 'Laptop' });
-});
-
-test('updateIdentity leaves out empty carried keys', async () => {
-  const saved = await updateAgainst({ groups: ['family'], admin: false, prerequisites: [], passkeyNames: {} }, { groups: ['family'] });
-  assert.deepEqual(Object.keys(saved).sort(), ['groups']);
+test('updateIdentity creates metadata_admin whole when the person has none', async () => {
+  const ops = await updateAgainst(null, { groups: ['family'] });
+  assert.deepEqual(ops[1], { op: 'add', path: '/metadata_admin', value: { groups: ['family'] } });
 });

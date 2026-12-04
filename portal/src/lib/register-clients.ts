@@ -4,6 +4,7 @@ import {
   droppedManifests,
   loadClientManifests,
   isJwtClient,
+  clientSecretFrom,
   needsClientSecret,
   oidcClientManifests,
   secretEnvVar,
@@ -131,9 +132,8 @@ function resolveSecret(
   env: Record<string, string | undefined>,
 ): string | undefined {
   if (!needsClientSecret(m)) return undefined;
-  const name = secretEnvVar(m.clientId);
-  const secret = env[name];
-  if (!secret) throw new Error(`${name} not set in environment for client ${m.clientId}`);
+  const secret = clientSecretFrom(env, m);
+  if (!secret) throw new Error(`${secretEnvVar(m.clientId)} not set in environment for client ${m.clientId}`);
   return secret;
 }
 

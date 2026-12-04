@@ -1,0 +1,32 @@
+# Keysvc: the per-app API key fixture (zzf-api-keys.spec.ts; site manifest reference). A member of a bound group mints keys
+# at /account/keys/keysvc, and a resource server reads their hashes from GET /admin/api-keys with this client's own secret.
+presentation:
+  name: Keysvc
+  description: A resource server that accepts static API keys.
+  url: https://keysvc.othala.test
+  icon: KS
+  auth_kind: oidc
+  access:
+    - keys-access
+    - keys-extra
+  order: 140
+
+oidc:
+  client_id: keysvc
+  client_name: Keysvc
+  grant_types:
+    - client_credentials
+  scope: groups
+  token_endpoint_auth_method: client_secret_basic
+  audience:
+    - https://keysvc.othala.test
+
+consent:
+  api_keys: true
+  roles:
+    member:
+      description: "Member: holds any bound group."
+      claim_emit:
+        groups: ["member"]
+  group_role_map:
+    keys-access: member

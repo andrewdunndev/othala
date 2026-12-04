@@ -57,8 +57,23 @@ Each names its enforcer and the test that fails if it stops working.
 - **Internal-network admin listener.** `portal/src/server/listen.ts`: privileged routes
   on a separate internal-network listener whose mux is disjoint from the public one,
   guarded by one bearer secret compared with `bearerMatches`
-  (constant-time, fail-closed on an unset secret). Test:
-  `portal/scripts/public-mux-disjoint.test.mjs`.
+  (constant-time, fail-closed on an unset secret). The one exception is the
+  `handleApiKeys` read, which takes per-client HTTP Basic (the client secret,
+  `secretMatches`) because it lists every holder's key hashes and group sets for
+  one app; an app with `api_keys` off answers `200 []` to its secret holder, so
+  a puller clears its keys, and 401 means an unknown client or a wrong secret.
+  Tests: `portal/scripts/public-mux-disjoint.test.mjs`,
+  `portal/src/lib/api-key-gateway.test.ts`.
+- **API keys.** `portal/src/lib/api-keys.ts`, `portal/src/lib/api-key-actions.ts`:
+  a static bearer an app opts into with `consent.api_keys`. Only the sha256 is
+  stored (`metadata_admin.api_keys`); the key is shown once, in the create
+  response, and only after the write succeeds. Minting and revoking pass the
+  app's gate with step-up honoured, read with credentials (`getIdentity`); a
+  create also needs a recent sign-in (`keyCreateReauth`). A key survives a
+  credential reset and is suspended, not revoked, by removal from its bound
+  groups or deactivation (`gatewayRows`); the admin edit form is a JSON Patch
+  that never writes `api_keys` (`updateIdentity`). Tests: `portal/src/lib/api-key-actions.test.ts`,
+  `portal/src/lib/api-key-gateway.test.ts`.
 - **Recovery is not a path to admin.** The recovery `after` hook in
   `kratos/kratos.yml` posts `kratos/hooks/recovery-gate.jsonnet` to that internal
   gate before the privileged settings session issues; `shouldRefuseRecovery`

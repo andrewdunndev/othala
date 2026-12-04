@@ -1,0 +1,106 @@
+---
+// /account/keys/<app>: a person mints and revokes their own static API keys for an app whose manifest sets
+// consent.api_keys. Gated like entry to the app (decideAccess, step-up honoured). A key is shown once, in the 200
+// response to the create POST: no redirect, cookie or log carries it, and the page is never cached.
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', 'no-store, max-age=0');
+Astro.response.headers.set('Pragma', 'no-cache');
+
+import FocusPage from '../../../components/FocusPage.astro';
+import { browserFlows, getSession } from '../../../lib/kratos';
+import { getIdentity, getIdentityWithoutCredentials, patchApiKey } from '../../../lib/admin-api';
+import { servingManifest } from '../../../lib/manifest-store';
+import { signToken } from '../../../lib/csrf';
+import { keysForClient } from '../../../lib/api-keys';
+import { API_KEY_NAME_HINT, handleKeyForm, keyCreateReauth, keyPageRedirect } from '../../../lib/api-key-actions';
+import { PASSKEY_NAME_MAX } from '../../../lib/passkey-names';
+import type { Identity } from '../../../lib/types';
+
+const manifest = servingManifest(String(Astro.params.app ?? ''));
+if (!manifest?.apiKeys) return Astro.redirect('/auth/error?reason=not-found');
+
+const returnTo = Astro.url.pathname;
+let session;
+try {
+  session = await getSession(Astro.request.headers.get('cookie') ?? undefined);
+} catch {
+  return Astro.redirect('/auth/error?reason=auth-unreachable');
+}
+if (!session?.active || !session.identity) return Astro.redirect(browserFlows.login({ returnTo }));
+const identityId = session.identity.id;
+
+let identity: Identity;
+try {
+  identity = await getIdentity(identityId);
+} catch (err) {
+  console.error('[othala/api-keys] identity read failed:', (err as Error)?.message ?? err);
+  return Astro.redirect('/auth/error?reason=unavailable');
+}
+const gated = keyPageRedirect(manifest, identity, session, returnTo);
+if (gated) return Astro.redirect(gated);
+
+let notice: { tone: 'danger' | 'success'; text: string } | null = null;
+let shownKey: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  // A body that is not a form (checkOrigin skips non-form content types) is a refused form, not a 500.
+  let fd = new FormData();
+  try {
+    fd = await Astro.request.formData();
+  } catch {}
+  const reauth = keyCreateReauth(fd, session, returnTo);
+  if (reauth) return Astro.redirect(reauth);
+  const out = await handleKeyForm({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, fd);
+  notice = out.notice;
+  shownKey = out.shownKey;
+  if (out.refresh) {
+    try {
+      identity = await getIdentityWithoutCredentials(identityId);
+    } catch {
+      notice = { tone: 'danger', text: 'The list could not be refreshed. Reload the page.' };
+    }
+  }
+}
+
+const keys = keysForClient(identity.metadata_admin, manifest.clientId);
+const tok = (action: string) => signToken(identityId, action);
+---
+<FocusPage title={`${manifest.clientName} keys`} lede="Keys act as you, with the access you have in this app. Revoke any you no longer use." tabTitle="API keys" description="Create and revoke API keys." back={{ href: '/', label: 'Home' }}>
+  {notice && <div class={`notice notice-${notice.tone}`} role="status">{notice.text}</div>}
+  {shownKey && (
+    <section class="panel focus-card" aria-labelledby="h-new">
+      <h2 id="h-new">Your new key</h2>
+      <p class="hint">Copy it now. It is not shown again, and it cannot be recovered.</p>
+      <p><code id="new-key" class="code-input">{shownKey}</code></p>
+    </section>
+  )}
+  <section class="panel focus-card" aria-labelledby="h-keys">
+    <h2 id="h-keys">Your keys</h2>
+    {keys.length === 0 && <p class="hint">No keys yet.</p>}
+    <ul class="key-list">
+      {keys.map(([hash, entry]) => (
+        <li>
+          <span class="key-name">{entry.name}</span>
+          <span class="hint">created {entry.created_at.slice(0, 10)}</span>
+          <form method="POST" enctype="application/x-www-form-urlencoded">
+            <input type="hidden" name="csrf_token" value={tok('key-revoke')} />
+            <input type="hidden" name="action" value="key-revoke" />
+            <input type="hidden" name="hash" value={hash} />
+            <button type="submit" class="button">Revoke</button>
+          </form>
+        </li>
+      ))}
+    </ul>
+  </section>
+  <form method="POST" enctype="application/x-www-form-urlencoded" class="panel focus-card focus-form">
+    <input type="hidden" name="csrf_token" value={tok('key-create')} />
+    <input type="hidden" name="action" value="key-create" />
+    <div class="field">
+      <label for="key-name">Name</label>
+      <input id="key-name" name="name" type="text" maxlength={PASSKEY_NAME_MAX} autocomplete="off" required />
+      <p class="hint">{API_KEY_NAME_HINT}</p>
+    </div>
+    <button type="submit" class="button button-primary focus-btn">Create key</button>
+  </form>
+</FocusPage>

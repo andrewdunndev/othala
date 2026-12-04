@@ -69,7 +69,7 @@ const ADMIN_RECOVERY_REFUSAL: ActionResult = {
   message: 'A setup link for an admin cannot be made here. Whoever runs the server can set one up.',
 };
 
-/** Serialized with the admin-marker actions: updateIdentity writes the marker back from its own read, so an unqueued save could undo a revoke-admin. */
+/** Serialized with the admin-marker actions: the save is queued with them so the two never interleave. */
 export function saveAction(fd: FormData, ctx: ActionContext): Promise<ActionOutcome> {
   return serialized(() => save(fd, ctx));
 }
@@ -128,7 +128,7 @@ async function save(fd: FormData, ctx: ActionContext): Promise<ActionOutcome> {
   if (holdsElevatedRole(after, manifests) && !holdsElevatedRole(identity, manifests) && !parseIdentity(identity).hasSecondFactor) {
     return { actionResult: ELEVATED_SECOND_FACTOR_REQUIRED, refetch: false };
   }
-  // updateIdentity carries every other mark over from the identity it reads, so a concurrent targeted write is not undone.
+  // updateIdentity patches traits, groups and roles only, so a concurrent targeted write to any other mark is not undone.
   await updateIdentity(id, { traits, metadataAdmin: { groups, roles: Object.keys(roles).length ? roles : undefined } });
   if (changesGrants(identity, groups, roles)) {
     const failure = await revokeGrants(id);

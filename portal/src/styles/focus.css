@@ -46,6 +46,12 @@
 .status-code { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-muted); margin: var(--space-4) 0 0; }
 .status-actions { display: flex; flex-wrap: wrap; gap: var(--focus-gap); margin-top: var(--space-2); }
 
+/* API keys page. */
+.key-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.key-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.key-list .key-name { flex: 1 1 8rem; font-weight: 600; }
+#new-key { display: block; overflow-wrap: anywhere; user-select: all; font-family: var(--font-mono); }
+
 @media (max-width: 640px) {
   .status-actions .button { flex: 1 1 100%; }
 }

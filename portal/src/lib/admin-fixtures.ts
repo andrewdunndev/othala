@@ -43,6 +43,7 @@ function manifest(slug: string, name: string, over: Partial<ClientManifest>): Cl
     clientGroups: [],
     skipAccessCheck: false,
     skipStepUp: false,
+    apiKeys: false,
     sourcePath: `${slug}.yaml`,
     ...over,
   };

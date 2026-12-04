@@ -25,6 +25,18 @@ You need an admin session at AAL2, on the member's page in the admin area.
    a privileged settings session in which they enrol a new passkey, an authenticator app and new backup codes. It
    expires after 24 hours; issue another if it lapses.
 
+6. **API keys.** Eviction does not revoke a member's API keys, which survive credential removal and sign-out. Whoever
+   held the session could have minted keys under any name, so do not rely on the names. After a lost device or an
+   account takeover, have the member revoke every key for every app that sets `api_keys` at `/account/keys/<app>`,
+   before restoring a group or reactivating the account. Removing the member from the app's group or deactivating the
+   account only suspends their keys: they return with the group or the account. The member cannot reach the page
+   while removed. The operator's fallback removes every key of one person in a single Kratos admin call:
+
+   ```
+   curl -sf -X PATCH "$KRATOS_ADMIN_URL/admin/identities/$ID" -H 'Content-Type: application/json' \
+     -d '[{"op":"remove","path":"/metadata_admin/api_keys"}]'
+   ```
+
 ## A member who holds an elevated role
 
 The portal refuses to remove the last authenticator app or security key from someone who holds an elevated role, so
