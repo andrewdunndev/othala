@@ -16,6 +16,7 @@ import { secondFactorChangeVerdict, SECOND_FACTOR_UNAVAILABLE } from '../lib/sec
 import { emailChangeVerdict, usernameChangeVerdict, PROFILE_UPDATE_UNAVAILABLE } from '../lib/profile-gate';
 import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL, SECRET_MIN_BYTES } from '../lib/constants';
 import { REQUIRED_IN_PRODUCTION } from '../lib/env-names';
+import { resolveFileEnv } from '../lib/env-file';
 import type { Identity } from '../lib/types';
 import { upstream } from '../lib/oauth2-handlers';
 
@@ -501,7 +502,13 @@ export function startupEnvErrors(): string[] {
 
 /** Fatal-exits if startupEnvErrors() finds anything. Called before binding any socket. */
 function assertStartupEnv(): void {
-  const errors = startupEnvErrors();
+  let errors: string[];
+  try {
+    resolveFileEnv();
+    errors = startupEnvErrors();
+  } catch (e) {
+    errors = [`[portal] FATAL: ${(e as Error).message}`];
+  }
   if (errors.length > 0) {
     for (const msg of errors) console.error(msg);
     process.exit(1);

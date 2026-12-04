@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { resolveFileEnv } from '../lib/env-file';
 import { CONTENT_DIR, POLICY_DIR, RENDER_DIR } from '../lib/constants';
 import { checkOry } from '../lib/contract';
 import { lintApps } from '../lib/content';
@@ -17,6 +18,12 @@ const USAGE =
   'usage: config.mjs render [--policy <dir>] [--content <dir>] [--out <dir>] | check [--policy <dir>] [--content <dir>] | gen-secrets [--content <dir>] | check-ory --kratos <file> --hydra <file> --identity-schema <file> --jsonnet <file> [--policy <dir>]';
 
 function main(): number {
+  try {
+    resolveFileEnv();
+  } catch (err) {
+    console.error(`[othala-config] ${(err as Error).message}`);
+    return 1;
+  }
   let parsed;
   try {
     parsed = parseArgs({
