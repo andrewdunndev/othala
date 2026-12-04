@@ -25,6 +25,10 @@ You need an admin session at AAL2, on the member's page in the admin area.
    a privileged settings session in which they enrol a new passkey, an authenticator app and new backup codes. It
    expires after 24 hours; issue another if it lapses.
 
+6. **API keys.** Eviction does not revoke a member's API keys, which survive credential removal and sign-out. If the
+   device held a key, the member revokes it at `/account/keys/<app>` after step 5; otherwise remove the member from
+   the app's group, which ends their keys at the next read.
+
 ## A member who holds an elevated role
 
 The portal refuses to remove the last authenticator app or security key from someone who holds an elevated role, so

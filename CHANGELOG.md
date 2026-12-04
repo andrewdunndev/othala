@@ -10,6 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Added
 
+- Per-app API keys. `consent.api_keys: true` lets a person who may enter an app mint static keys at `/account/keys/<client_id>`, shown once; only their sha256 is stored in `metadata_admin.api_keys`. A resource server reads the hashes, with each owner's bound groups, from `GET /admin/api-keys` on the admin listener (HTTP Basic with the app's client secret). Keys follow their owner's access: group removal or deactivation drops them from the next read. The admin edit form now carries `api_keys` across a save.
 - Per-client JWT access tokens with a groups claim. `oidc.access_token_strategy: jwt` makes a client's access tokens signed JWTs carrying `groups` (the bound groups its ID token gets, under `ext`), recomputed at refresh by the token hook; `oidc.access_token_lifespan` sets the client's access-token lifespan through Hydra's per-client lifespans API; `consent.client_groups` gives a `client_credentials` client its groups. Opaque remains the default and no existing client's grants are affected.
 - Any secret variable (a name ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an empty path or an unreadable or empty file; one trailing newline is stripped.
 
