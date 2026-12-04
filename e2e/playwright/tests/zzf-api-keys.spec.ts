@@ -21,6 +21,7 @@ test('ZZF — create, shown once, listed with the owner groups, kept by an admin
     createIdentityWithPassword({ email: `${who}.${suffix}@othala.test`, username: `${who}.${suffix}`, displayName: `ZZF ${who}`, groups, isAdmin, kratosAdminURL: KRATOS_ADMIN_URL });
   const admin = await seed('admin', [], true);
   const member = await seed('member', ['everyone', 'keys-access']);
+  const outsider = await seed('outsider', ['everyone']);
 
   const memberCtx = await browser.newContext();
   const adminCtx = await adminAal2Context({ browser, email: admin.email, password: TEST_PASSWORD, baseURL: baseURL! });
@@ -82,6 +83,22 @@ test('ZZF — create, shown once, listed with the owner groups, kept by an admin
     ]);
     await expect(page.getByText('ZZF laptop')).toHaveCount(0);
     expect(await rowsFor(member.id), 'ZZF6: revoked').toEqual([]);
+
+    // 7. The page's own gate: an app without api_keys is not-found; a person outside the group is refused and nothing is written.
+    const redirectOf = async (ctx: typeof memberCtx, method: 'get' | 'post', url: string) => {
+      const r = await ctx.request[method](url, { maxRedirects: 0, ...(method === 'post' ? { form: { action: 'key-create', name: 'nope', csrf_token: 'x' } } : {}) });
+      return `${r.status()} ${r.headers()['location'] ?? ''}`;
+    };
+    expect(await redirectOf(memberCtx, 'get', `${baseURL}/account/keys/no-such-app`), 'ZZF7: not-found').toMatch(/^30\d .*reason=not-found/);
+    const outsiderCtx = await browser.newContext();
+    try {
+      await loginViaJsonApi(outsiderCtx, { identifier: outsider.email, password: TEST_PASSWORD }, baseURL!);
+      expect(await redirectOf(outsiderCtx, 'get', keysUrl), 'ZZF7: GET by a non-member').toMatch(/^30\d .*reason=not-authorised/);
+      expect(await redirectOf(outsiderCtx, 'post', keysUrl), 'ZZF7: POST by a non-member').toMatch(/^30\d .*reason=not-authorised/);
+      expect((await readIdentity(KRATOS_ADMIN_URL, outsider.id)).metadata_admin?.api_keys ?? {}, 'ZZF7: nothing written').toEqual({});
+    } finally {
+      await outsiderCtx.close();
+    }
   } finally {
     await adminCtx.close();
     await memberCtx.close();

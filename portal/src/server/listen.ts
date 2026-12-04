@@ -434,19 +434,26 @@ async function handleReadyz(res: ServerResponse): Promise<void> {
 
 /**
  * GET /admin/api-keys: a resource server's read of one app's key hashes. HTTP Basic, the client_id and its client secret;
- * an unknown client, one without api_keys and a wrong secret all answer the same 401. Any failure to list is a 503, never
- * a short list, so a gateway that sees 200 holds every key.
+ * an unknown client and a wrong secret answer the same 401. A client with api_keys off that presents the right secret
+ * gets `200 []`, so a puller that keeps its last config on anything but a 200 still drops the keys when the flag is turned
+ * off. Any failure to list is a 503, never a short list. A 200 is every key of every identity that could be read: an
+ * identity that cannot be read is skipped and logged, and its keys stop working until it can.
  */
 export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, client: AdminClient = ADMIN_CLIENT): Promise<void> {
   const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
   const basic = parseBasic(req.headers?.authorization);
   const manifest = basic && CLIENT_ID_RE.test(basic.user) ? servingManifest(basic.user) : undefined;
-  const expected = manifest?.apiKeys ? clientSecretFrom(clientSecretEnv(), manifest) : undefined;
+  const expected = manifest ? clientSecretFrom(clientSecretEnv(), manifest) : undefined;
   // An unknown client is compared against a throwaway secret, so its answer costs what a wrong secret's does.
   const matched = secretMatches(basic?.pass ?? '', expected ?? randomBytes(16).toString('hex')) && expected !== undefined;
   if (!basic || !manifest || !matched) {
     res.writeHead(401, { ...headers, 'WWW-Authenticate': 'Basic realm="othala"' });
     res.end(JSON.stringify({ error: 'unauthorized' }));
+    return;
+  }
+  if (!manifest.apiKeys) {
+    res.writeHead(200, headers);
+    res.end('[]');
     return;
   }
   try {

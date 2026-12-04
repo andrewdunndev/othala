@@ -9,11 +9,11 @@ import type {
 } from '@ory/client-fetch';
 import type { Identity } from './types';
 import { validateMetadataAdmin } from './metadata-admin';
-import { API_KEY_HASH_RE, readApiKeys, type ApiKeyEntry } from './api-keys';
-import { readAvatar, type Avatar } from './avatar';
+import { API_KEY_HASH_RE, type ApiKeyEntry } from './api-keys';
+import type { Avatar } from './avatar';
 import { passkeyCredentialIds, pruneNames, readPasskeyNames } from './passkey-names';
 import { pageTokens, revokeSubject } from './revoke';
-import { readGrantsMarker, type GrantsMarker } from './grant-reconcile';
+import type { GrantsMarker } from './grant-reconcile';
 import { isNotFound, kratosAdmin } from './ory-fetch';
 
 export interface IdentityTraits {
@@ -44,7 +44,7 @@ export interface CreateIdentityInput {
 
 export interface UpdateIdentityInput {
   traits: IdentityTraits;
-  /** What the caller edits. Every other mark is carried from the identity read inside the update. */
+  /** What the caller edits. Every other mark is left as stored: the save is a patch, not a whole-record write. */
   metadataAdmin: Pick<MetadataAdmin, 'groups' | 'roles'>;
 }
 
@@ -110,30 +110,29 @@ export async function createIdentity(input: CreateIdentityInput): Promise<Identi
   return kratosAdmin().createIdentity({ createIdentityBody });
 }
 
+/**
+ * The edit form's save: one JSON Patch that touches only traits, groups and roles. It never rewrites the marks no form
+ * edits (admin, prerequisites, passkeyNames, avatar, grants_revoked, api_keys), so a concurrent targeted write to one of
+ * them is not undone and a key just minted or revoked is not lost.
+ */
 export async function updateIdentity(id: string, input: UpdateIdentityInput): Promise<Identity> {
   const validated = validateMetadataAdmin(input.metadataAdmin);
   const api = kratosAdmin();
-  const current = await api.getIdentity({
-    id,
-    includeCredential: INCLUDED_CREDENTIALS,
-  });
-  const held = current.metadata_admin as MetadataAdmin | null | undefined;
-  // The marks no whole-form save edits come from this read, never the caller's earlier one, so a revoke that landed in between is not undone.
-  const carried = validateMetadataAdmin({
-    ...(held?.admin === true ? { admin: true } : {}),
-    ...(held?.prerequisites?.length ? { prerequisites: held.prerequisites } : {}),
-    ...(held?.passkeyNames && Object.keys(held.passkeyNames).length ? { passkeyNames: held.passkeyNames } : {}),
-    avatar: readAvatar(held),
-    grants_revoked: readGrantsMarker(held),
-    ...(Object.keys(readApiKeys(held)).length ? { api_keys: readApiKeys(held) } : {}),
-  });
-  const updateIdentityBody: UpdateIdentityBody = {
-    schema_id: current.schema_id,
-    state: current.state ?? 'active',
-    traits: input.traits,
-    metadata_admin: { ...carried, ...validated },
-  };
-  return api.updateIdentity({ id, updateIdentityBody });
+  const current = await api.getIdentity({ id });
+  const held = current.metadata_admin;
+  const hasMeta = held != null && typeof held === 'object';
+  const edited = { groups: validated.groups, roles: validated.roles };
+  const patch: PatchOp[] = [{ op: 'replace', path: '/traits', value: input.traits }];
+  if (!hasMeta) {
+    const fresh = Object.fromEntries(Object.entries(edited).filter(([, v]) => v !== undefined));
+    if (Object.keys(fresh).length) patch.push({ op: 'add', path: '/metadata_admin', value: fresh });
+  } else {
+    for (const [key, value] of Object.entries(edited)) {
+      if (value !== undefined) patch.push({ op: 'add', path: `/metadata_admin/${key}`, value });
+      else if (Object.hasOwn(held, key)) patch.push({ op: 'remove', path: `/metadata_admin/${key}` });
+    }
+  }
+  return api.patchIdentity({ id, jsonPatch: patch });
 }
 
 export async function deleteIdentity(id: string): Promise<void> {
@@ -183,8 +182,12 @@ async function patchMetadataKey(id: string, path: string[], value: unknown | nul
   const hasMeta = current.metadata_admin != null && typeof current.metadata_admin === 'object';
   let node: unknown = current.metadata_admin;
   let present = 0;
-  while (hasMeta && present < path.length && node != null && typeof node === 'object' && Object.hasOwn(node, path[present])) {
-    node = (node as Record<string, unknown>)[path[present]];
+  const isMap = (v: unknown) => v != null && typeof v === 'object' && !Array.isArray(v);
+  // Descend only through maps: a stored value of another shape where a map belongs is replaced, not patched into.
+  while (hasMeta && present < path.length && isMap(node) && Object.hasOwn(node as object, path[present])) {
+    const next = (node as Record<string, unknown>)[path[present]];
+    if (present < path.length - 1 && !isMap(next)) break;
+    node = next;
     present++;
   }
   const pointer = (segments: string[]) => ['/metadata_admin', ...segments.map(pointerSegment)].join('/');

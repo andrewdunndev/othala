@@ -40,6 +40,16 @@ describe('gatewayRows', () => {
     expect(rows.map((r) => [r.owner, r.hash])).toEqual([['u1', `sha256:${H}`], ...[H, H2].sort().map((h) => ['u2', `sha256:${h}`])]);
   });
 
+  it('omits an owner whose only matching group is not canonical, and one holding a malformed group beside a good one', () => {
+    expect(gatewayRows([owner('u1', ['Keys-Access'])], app)).toEqual([]);
+    expect(gatewayRows([owner('u1', ['keys-access', 'Keys Extra'])], app)).toEqual([]);
+  });
+
+  it('omits an owner of an app with no access groups (skip_access_check): no bound group, no key', () => {
+    const open = { ...app, accessGroups: [], skipAccessCheck: true } as unknown as ClientManifest;
+    expect(gatewayRows([owner('u1', ['everyone', 'keys-access'])], open)).toEqual([]);
+  });
+
   it('skips a malformed identity, naming its id, and keeps the rest', () => {
     const bad: string[] = [];
     const broken = { id: 'u9', get metadata_admin(): never { throw new Error('boom'); } } as never;
@@ -54,6 +64,8 @@ describe('Basic auth helpers', () => {
     const h = `Basic ${Buffer.from('keysvc:pa:ss').toString('base64')}`;
     expect(parseBasic(h)).toEqual({ user: 'keysvc', pass: 'pa:ss' });
     expect(parseBasic('Bearer x')).toBeNull();
+    expect(parseBasic(`basic ${Buffer.from('keysvc:x').toString('base64')}`)).toEqual({ user: 'keysvc', pass: 'x' });
+    expect(parseBasic(`BASIC ${Buffer.from('keysvc:x').toString('base64')}`)).toEqual({ user: 'keysvc', pass: 'x' });
     expect(parseBasic(undefined)).toBeNull();
     expect(parseBasic(`Basic ${Buffer.from('nocolon').toString('base64')}`)).toBeNull();
   });

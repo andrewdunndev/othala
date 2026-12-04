@@ -45,7 +45,7 @@ export function gatewayRows(identities: Identity[], manifest: ClientManifest, on
 /** The HTTP Basic credentials of an Authorization header, or null. */
 export function parseBasic(header: unknown): { user: string; pass: string } | null {
   if (typeof header !== 'string') return null;
-  const m = /^Basic\s+([A-Za-z0-9+/=_-]+)$/.exec(header.trim());
+  const m = /^Basic\s+([A-Za-z0-9+/=_-]+)$/i.exec(header.trim());
   if (!m) return null;
   const decoded = Buffer.from(m[1], 'base64').toString('utf8');
   const at = decoded.indexOf(':');

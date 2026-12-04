@@ -16,6 +16,10 @@ describe('consent.api_keys lint', () => {
     expect(errors(yaml('  redirect_uris: [\'https://keys.example.test/cb\']\n'))).toHaveLength(1);
     expect(errors('presentation:\n  access: [keys-access]\nconsent:\n  api_keys: true\n')).toHaveLength(1);
   });
+  it('rejects api_keys together with skip_access_check, which binds no group', () => {
+    const ok = 'presentation:\n  access: [keys-access]\noidc:\n  client_id: keysvc\n  audience: [\'https://keys.example.test\']\n  scope: groups\n  grant_types: [client_credentials]\n  token_endpoint_auth_method: client_secret_basic\nconsent:\n  api_keys: true\n  skip_access_check: true\n';
+    expect(errors(ok)).toHaveLength(1);
+  });
   it('is off unless set', () => {
     expect(parseManifest(yaml('').replace('  api_keys: true\n', '  skip_step_up: false\n'), 'keysvc.yaml').apiKeys).toBe(false);
   });

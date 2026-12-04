@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createApiKey, revokeApiKey, handleKeyForm, type ApiKeyClient } from './api-key-actions';
+import { createApiKey, revokeApiKey, handleKeyForm, keyCreateReauth, keyPageRedirect, type ApiKeyClient } from './api-key-actions';
 import { _resetForTests, signToken } from './csrf';
 import { decideAccess } from './gate';
 import { hashApiKey, MAX_API_KEYS } from './api-keys';
@@ -12,13 +12,17 @@ import type { ClientManifest } from './manifests';
 const entry = (client_id = 'keysvc') => ({ client_id, name: 'laptop', created_at: '2026-12-01T10:00:00.000Z' });
 
 /** An in-memory identity whose api_keys the patch really changes. */
-function fake(initial: Record<string, ReturnType<typeof entry>> = {}, opts: { stickyRevoke?: number } = {}) {
+function fake(initial: Record<string, ReturnType<typeof entry>> = {}, opts: { stickyRevoke?: number; lostCreates?: number } = {}) {
   const store = { ...initial };
   let stuck = opts.stickyRevoke ?? 0;
+  let lost = opts.lostCreates ?? 0;
   const client: ApiKeyClient & { patchApiKey: ReturnType<typeof vi.fn> } = {
     getIdentityWithoutCredentials: async () => identity({ metadataAdmin: { api_keys: { ...store } } as never }),
     patchApiKey: vi.fn(async (_id: string, hash: string, e: ReturnType<typeof entry> | null) => {
-      if (e) store[hash] = e;
+      if (e) {
+        if (lost > 0) lost--;
+        else store[hash] = e;
+      }
       else if (stuck > 0) stuck--;
       else delete store[hash];
     }),
@@ -51,6 +55,15 @@ describe('createApiKey', () => {
   it('counts only this app\'s keys: another app\'s keys never block a create', async () => {
     const full = fake(Object.fromEntries(Array.from({ length: MAX_API_KEYS }, (_, i) => [String(i).padStart(64, '0'), entry('other')])));
     expect(await createApiKey(full.client, 'u1', 'keysvc', 'one more')).toHaveProperty('key');
+  });
+
+  it('a write that resolves but keeps nothing is retried once, and shows no key if it is lost again', async () => {
+    const once = fake({}, { lostCreates: 1 });
+    expect(await createApiKey(once.client, 'u1', 'keysvc', 'laptop')).toHaveProperty('key');
+    expect(once.client.patchApiKey).toHaveBeenCalledTimes(2);
+    const twice = fake({}, { lostCreates: 2 });
+    expect(await createApiKey(twice.client, 'u1', 'keysvc', 'laptop')).toEqual({ error: 'busy' });
+    expect(Object.keys(twice.store)).toEqual([]);
   });
 
   it('returns no key when the write fails', async () => {
@@ -130,6 +143,12 @@ describe('handleKeyForm', () => {
     expect(out).toMatchObject({ shownKey: null, refresh: false, notice: { tone: 'danger' } });
   });
 
+  it('a write that did not stick renders no key', async () => {
+    const { client } = fake({}, { lostCreates: 2 });
+    const out = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: signToken('u1', 'key-create'), name: 'laptop' }));
+    expect(out).toMatchObject({ shownKey: null, refresh: false, notice: { tone: 'danger' } });
+  });
+
   it('names the per-app cap', async () => {
     const { client } = fake(Object.fromEntries(Array.from({ length: MAX_API_KEYS }, (_, i) => [String(i).padStart(64, '0'), entry()])));
     const out = await handleKeyForm(client, 'u1', 'keysvc', form({ action: 'key-create', csrf_token: signToken('u1', 'key-create'), name: 'x' }));
@@ -150,6 +169,39 @@ describe('the page gate', () => {
   it('the page reads the identity for decideAccess with credentials (getIdentity), not without', () => {
     const page = readFileSync(new URL('../pages/account/keys/[app].astro', import.meta.url), 'utf8');
     expect(page).toMatch(/identity = await getIdentity\(identityId\)/);
-    expect(page.indexOf('await getIdentity(identityId)')).toBeLessThan(page.indexOf('decideAccess('));
+    expect(page.indexOf('await getIdentity(identityId)')).toBeLessThan(page.indexOf('keyPageRedirect('));
+  });
+});
+
+describe('the page gate, end to end', () => {
+  const app = (over: object = {}) => ({ clientId: 'keysvc', apiKeys: true, accessGroups: ['keys-access'], groupRoleMap: {}, roles: [], skipAccessCheck: false, ...over }) as unknown as ClientManifest;
+  const session = (over: object = {}) =>
+    ({ active: true, authenticator_assurance_level: 'aal1', authentication_methods: [{ method: 'password' }], authenticated_at: new Date().toISOString(), ...over }) as never;
+  const member = (groups: string[]) => identity({ metadataAdmin: { groups } as never });
+
+  it('an app without api_keys, or no app at all, is not-found', () => {
+    expect(keyPageRedirect(app({ apiKeys: false }), member(['keys-access']), session(), '/account/keys/keysvc')).toBe('/auth/error?reason=not-found');
+    expect(keyPageRedirect(undefined, member(['keys-access']), session(), '/x')).toBe('/auth/error?reason=not-found');
+  });
+
+  it('a person outside the app group is sent to not-authorised', () => {
+    expect(keyPageRedirect(app(), member(['everyone']), session(), '/account/keys/keysvc')).toBe('/auth/error?reason=not-authorised');
+  });
+
+  it('a second-factor holder at aal1 is sent to aal2 and back', () => {
+    const held = withTotp(member(['keys-access']));
+    expect(keyPageRedirect(app(), held, session(), '/account/keys/keysvc')).toMatch(/aal=aal2.*return_to=/);
+  });
+
+  it('a member in the group is served', () => {
+    expect(keyPageRedirect(app(), member(['keys-access']), session(), '/account/keys/keysvc')).toBeNull();
+  });
+
+  it('a create needs a fresh sign-in; a revoke and a fresh create do not', () => {
+    const stale = session({ authenticated_at: new Date(Date.now() - 48 * 3600e3).toISOString() });
+    const form = (action: string) => new URLSearchParams({ action }) as unknown as FormData;
+    expect(keyCreateReauth(form('key-create'), stale, '/p')).toMatch(/refresh=true/);
+    expect(keyCreateReauth(form('key-revoke'), stale, '/p')).toBeNull();
+    expect(keyCreateReauth(form('key-create'), session(), '/p')).toBeNull();
   });
 });

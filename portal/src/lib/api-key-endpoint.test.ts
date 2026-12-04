@@ -1,5 +1,5 @@
-// Invariant: GET /admin/api-keys answers 401 alike for an unknown client, one without api_keys and a wrong secret; 503 for any listing failure;
-// and a 200 holds every key, past one Kratos page, with no-store and no cookie.
+// Invariant: GET /admin/api-keys answers 401 alike for an unknown client and a wrong secret; an api_keys-off client with the right secret gets `200 []`;
+// 503 for any listing failure, on any Kratos page; and a 200 holds every key that could be read, past one Kratos page, with no-store and no cookie.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Readable } from 'node:stream';
@@ -54,17 +54,24 @@ afterEach(() => {
 describe('GET /admin/api-keys', () => {
   const one = { listIdentities: async () => [owned(1)] };
 
-  it('answers 401 identically for no auth, an unknown client, an api_keys-off client and a wrong secret', async () => {
+  it('answers 401 identically for no auth, an unknown client, a wrong secret and an empty one', async () => {
     const answers = await Promise.all([
       call(undefined, one),
       call(basic('nosuch', 's3cret-value'), one),
-      call(basic('plain', 's3cret-value'), one),
       call(basic('keysvc', 'wrong'), one),
       call(basic('keysvc', ''), one),
     ]);
     for (const a of answers) expect(a).toEqual(answers[0]);
     expect(answers[0].code).toBe(401);
     expect(answers[0].body).not.toContain('keysvc');
+  });
+
+  it('an api_keys-off client with the right secret gets an empty list, so a puller clears its keys; a wrong secret still gets 401', async () => {
+    const off = await call(basic('plain', 's3cret-value'), one);
+    expect(off.code).toBe(200);
+    expect(off.body).toBe('[]');
+    expect(off.headers['Cache-Control']).toBe('no-store');
+    expect((await call(basic('plain', 'wrong'), one)).code).toBe(401);
   });
 
   it('refuses a client whose secret is not set', async () => {
@@ -84,6 +91,16 @@ describe('GET /admin/api-keys', () => {
     const r = await call(basic('keysvc', 's3cret-value'), { listIdentities: async () => { throw new Error('kratos down'); } });
     expect(r.code).toBe(503);
     expect(r.headers['Cache-Control']).toBe('no-store');
+    expect(r.body).not.toContain('owner-');
+  });
+
+  it('answers 503, never a short 200, when a later Kratos page fails', async () => {
+    const link = new Headers({ link: '<http://kratos/admin/identities?page_token=t2>; rel="next"' });
+    listIdentitiesRaw
+      .mockResolvedValueOnce({ value: async () => [owned(1)], raw: { headers: link } })
+      .mockRejectedValueOnce(new Error('page 2 failed'));
+    const r = await call(basic('keysvc', 's3cret-value'), { listIdentities });
+    expect(r.code).toBe(503);
     expect(r.body).not.toContain('owner-');
   });
 

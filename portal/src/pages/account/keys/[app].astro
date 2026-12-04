@@ -11,10 +11,10 @@ import FocusPage from '../../../components/FocusPage.astro';
 import { browserFlows, getSession } from '../../../lib/kratos';
 import { getIdentity, getIdentityWithoutCredentials, patchApiKey } from '../../../lib/admin-api';
 import { servingManifest } from '../../../lib/manifest-store';
-import { decideAccess } from '../../../lib/gate';
 import { signToken } from '../../../lib/csrf';
 import { keysForClient } from '../../../lib/api-keys';
-import { API_KEY_NAME_HINT, handleKeyForm } from '../../../lib/api-key-actions';
+import { API_KEY_NAME_HINT, handleKeyForm, keyCreateReauth, keyPageRedirect } from '../../../lib/api-key-actions';
+import { PASSKEY_NAME_MAX } from '../../../lib/passkey-names';
 import type { Identity } from '../../../lib/types';
 
 const manifest = servingManifest(String(Astro.params.app ?? ''));
@@ -37,15 +37,21 @@ try {
   console.error('[othala/api-keys] identity read failed:', (err as Error)?.message ?? err);
   return Astro.redirect('/auth/error?reason=unavailable');
 }
-const access = decideAccess(identity, { app: manifest }, session);
-if ('deny' in access) return Astro.redirect('/auth/error?reason=not-authorised');
-if ('stepUp' in access) return Astro.redirect(browserFlows.login({ aal: 'aal2', returnTo }));
+const gated = keyPageRedirect(manifest, identity, session, returnTo);
+if (gated) return Astro.redirect(gated);
 
 let notice: { tone: 'danger' | 'success'; text: string } | null = null;
 let shownKey: string | null = null;
 
 if (Astro.request.method === 'POST') {
-  const out = await handleKeyForm({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, await Astro.request.formData());
+  // A body that is not a form (checkOrigin skips non-form content types) is a refused form, not a 500.
+  let fd = new FormData();
+  try {
+    fd = await Astro.request.formData();
+  } catch {}
+  const reauth = keyCreateReauth(fd, session, returnTo);
+  if (reauth) return Astro.redirect(reauth);
+  const out = await handleKeyForm({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, fd);
   notice = out.notice;
   shownKey = out.shownKey;
   if (out.refresh) {
@@ -92,7 +98,7 @@ const tok = (action: string) => signToken(identityId, action);
     <input type="hidden" name="action" value="key-create" />
     <div class="field">
       <label for="key-name">Name</label>
-      <input id="key-name" name="name" type="text" maxlength="40" autocomplete="off" required />
+      <input id="key-name" name="name" type="text" maxlength={PASSKEY_NAME_MAX} autocomplete="off" required />
       <p class="hint">{API_KEY_NAME_HINT}</p>
     </div>
     <button type="submit" class="button button-primary focus-btn">Create key</button>

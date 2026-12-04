@@ -534,6 +534,9 @@ export function validateClients(set: ClientManifest[]): string[] {
     if (cm.apiKeys && (cm.presentationOnly || !needsClientSecret(cm) || cm.redirectUris.length > 0)) {
       errs.push(`${src}: consent.api_keys needs a dedicated confidential client: an oidc: block with a client secret and no redirect_uris`);
     }
+    if (cm.apiKeys && cm.skipAccessCheck) {
+      errs.push(`${src}: consent.api_keys cannot be combined with consent.skip_access_check: an app open to everyone binds no group, so its keys would be minted and never listed`);
+    }
 
     for (const role of cm.roles) {
       if (role.claimEmit === null) {
