@@ -3,6 +3,9 @@
 import { test, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Readable } from 'node:stream';
 import {
   bearerMatches,
@@ -10,11 +13,11 @@ import {
   handleAdminRequest,
   LOGIN_CODE_ADMIN_REFUSAL,
   LOGIN_CODE_UNAVAILABLE,
-  startupEnvErrors,
   ADMIN_GET,
   ADMIN_POST,
   setRegistrarProbe,
 } from '../src/server/listen.ts';
+import { startupEnvErrors } from '../src/server/startup-env.ts';
 import { asAdmin, identity, session, withCredential, withPasskey, withTotp, withWebauthnKey } from '../src/lib/test-builders.ts';
 import * as secondFactorRuntime from '../src/lib/second-factor-gate.ts';
 import { emailChangeLocked, emailChangeVerdict, EMAIL_CHANGE_REFUSAL, PROFILE_UPDATE_UNAVAILABLE, USERNAME_CHANGE_REFUSAL, usernameChangeVerdict } from '../src/lib/profile-gate.ts';
@@ -930,4 +933,24 @@ test('token hook: a call without the bearer is refused before any lookup', async
     assert.equal(res.statusCode, 403);
     assert.deepEqual(asked, []);
   }
+});
+
+// The boot entry must report startup env faults as a FATAL list before anything loads config.ts (no stack, no value).
+const portalDir = fileURLToPath(new URL('..', import.meta.url));
+const boot = (env) =>
+  spawnSync(process.execPath, ['--import', 'tsx', join(portalDir, 'src/server/boot.ts')], { cwd: portalDir, encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+const goodSecret = 'x'.repeat(32);
+
+test('boot lists every missing production var as FATAL before config.ts throws', () => {
+  const r = boot({ NODE_ENV: 'production', RECOVERY_GATE_SECRET: goodSecret });
+  assert.equal(r.status, 1);
+  for (const n of ['CSRF_SECRET', 'PORTAL_ADMIN_BIND_HOST', 'OTHALA_PUBLIC_URL', 'OTHALA_APEX', 'OTHALA_SMTP_CONNECTION_URI']) assert.match(r.stderr, new RegExp(`FATAL: ${n} `));
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+});
+
+test('boot names a bad *_FILE as FATAL without a stack or the file path contents', () => {
+  const r = boot({ NODE_ENV: 'production', CSRF_SECRET_FILE: '/nonexistent/csrf', RECOVERY_GATE_SECRET: goodSecret });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /FATAL: CSRF_SECRET_FILE: cannot read \/nonexistent\/csrf/);
+  assert.doesNotMatch(r.stderr, /\n\s+at |Error:/);
 });
