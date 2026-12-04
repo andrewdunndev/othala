@@ -3,6 +3,7 @@ import type { JsonPatch, OAuth2Client } from '@ory/client-fetch';
 import {
   droppedManifests,
   loadClientManifests,
+  isJwtClient,
   needsClientSecret,
   oidcClientManifests,
   secretEnvVar,
@@ -61,6 +62,8 @@ export function accessFingerprint(m: ClientManifest): string {
     roles: m.roles.map((r) => ({ name: r.name, claimEmit: r.claimEmit })),
     emitGroupsClaim: m.emitGroupsClaim,
     scopes: [...m.scopes].sort(),
+    // Only a jwt client adds keys, so every existing client's digest is unchanged and an upgrade revokes nothing.
+    ...(isJwtClient(m) ? { accessTokenStrategy: 'jwt', clientGroups: [...m.clientGroups].sort() } : {}),
   };
   return createHash('sha256').update(canonical(access)).digest('hex');
 }
@@ -108,6 +111,16 @@ export function buildClientBody(
   if (m.backchannelLogoutUri) body.backchannel_logout_uri = m.backchannelLogoutUri;
   if (m.backchannelLogoutSessionRequired) {
     body.backchannel_logout_session_required = true;
+  }
+  // The PUT replaces the whole record, lifespans included, so the lifespan rides in the body and dropping the key from the
+  // manifest returns the client to Hydra's default on the next pass. A client moving from opaque to jwt starts with an empty
+  // `kid` on tokens already issued; its grants are revoked by the fingerprint change, so none survive.
+  if (m.accessTokenStrategy) body.access_token_strategy = m.accessTokenStrategy;
+  if (m.accessTokenLifespan) {
+    body.authorization_code_grant_access_token_lifespan = m.accessTokenLifespan;
+    body.refresh_token_grant_access_token_lifespan = m.accessTokenLifespan;
+    body.device_authorization_grant_access_token_lifespan = m.accessTokenLifespan;
+    body.client_credentials_grant_access_token_lifespan = m.accessTokenLifespan;
   }
   if (secret) body.client_secret = secret;
   return body;

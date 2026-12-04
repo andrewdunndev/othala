@@ -7,7 +7,7 @@
 
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { getIdentity, listSessions, revokeSession, prunePasskeyNames, listIdentitiesWithCredentials, patchGrantsRevoked } from '../lib/admin-api';
+import { getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, listIdentitiesWithCredentials, patchGrantsRevoked } from '../lib/admin-api';
 import { revokeThenStamp, startGrantSweep, SWEEP_INTERVAL_MS } from '../lib/grant-reconcile';
 import { revokeHydraSessions } from '../lib/revoke';
 import { decideAccess } from '../lib/gate';
@@ -16,6 +16,9 @@ import { emailChangeVerdict, usernameChangeVerdict, PROFILE_UPDATE_UNAVAILABLE }
 import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL } from '../lib/constants';
 import type { Identity } from '../lib/types';
 import { upstream } from '../lib/oauth2-handlers';
+import { accessTokenGroups } from '../lib/claims';
+import { isJwtClient } from '../lib/manifests';
+import { servingManifest } from '../lib/manifest-store';
 import { adminBindHost } from './startup-env';
 
 const PORT = 8080;
@@ -23,7 +26,7 @@ const HOST = '0.0.0.0';
 const ADMIN_PORT = 4431; // Kratos webhooks in kratos.yml target this port
 
 /** The Kratos admin client the hooks call; a parameter so tests can stand in a stub. */
-const ADMIN_CLIENT = { getIdentity, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
+const ADMIN_CLIENT = { getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
 type AdminClient = typeof ADMIN_CLIENT;
 type Handler = (req: IncomingMessage, res: ServerResponse, client?: AdminClient) => unknown;
 type Verdict = { refuse: boolean; admin?: boolean; reason: string };
@@ -326,7 +329,13 @@ export async function handleRevokeGrants(req: IncomingMessage, res: ServerRespon
   sendJson(res, 200, { revoked: true });
 }
 
-/** POST /admin/token-hook, Hydra's oauth2.token_hook: 403 a refresh_token grant whose subject has no active session; every other grant passes. */
+/**
+ * POST /admin/token-hook, Hydra's oauth2.token_hook: 403 a refresh_token grant whose subject has no active session; a jwt
+ * client's refresh and client_credentials tokens get a 200 carrying a groups claim; every other grant passes (204).
+ * Shape: TokenHookRequest and TokenHookResponse in hydra oauth2/token_hook.go (v26.2.0). A 200 replaces the access-token
+ * and ID-token extra claim sets whole, and a jwt access token carries them under `ext` unless Hydra's
+ * oauth2.allowed_top_level_claims lists them.
+ */
 export async function handleTokenHook(req: IncomingMessage, res: ServerResponse, client: AdminClient = ADMIN_CLIENT) {
   if (refuseUnlessHookBearer(req, res)) return;
   const allow = () => {
@@ -345,6 +354,13 @@ export async function handleTokenHook(req: IncomingMessage, res: ServerResponse,
   }
   const grants = body?.request?.grant_types;
   if (!Array.isArray(grants)) return deny('grant_types missing');
+  const manifest = typeof body?.request?.client_id === 'string' ? servingManifest(body.request.client_id) : undefined;
+  const jwt = isJwtClient(manifest);
+  if (grants.includes('client_credentials')) {
+    // No user here: a jwt service client's groups are the manifest's, never a lookup.
+    if (!jwt || !manifest || manifest.clientGroups.length === 0) return allow();
+    return sendJson(res, 200, { session: { access_token: { groups: manifest.clientGroups } } });
+  }
   if (!grants.includes('refresh_token')) return allow();
   const sub = body?.session?.id_token?.subject;
   if (typeof sub !== 'string' || !sub) return deny('subject missing');
@@ -356,7 +372,25 @@ export async function handleTokenHook(req: IncomingMessage, res: ServerResponse,
   } catch (err) {
     return deny(`session lookup failed: ${(err as Error)?.message ?? err}`);
   }
-  return live ? allow() : deny('no active session');
+  if (!live) return deny('no active session');
+  // No manifest but a groups claim already on the session: the app is gone or quarantined, and its token must not be re-minted.
+  if (!manifest && body?.session?.extra && 'groups' in body.session.extra) return deny('groups claim on a client with no served manifest');
+  if (!jwt) return allow();
+  // A jwt client's groups are recomputed from the live identity, so a removed group is gone at the next refresh.
+  let groups;
+  try {
+    groups = accessTokenGroups(await client.getIdentityWithoutCredentials(sub), manifest, body.request.granted_scopes ?? []);
+  } catch (err) {
+    return deny(`identity lookup failed: ${(err as Error)?.message ?? err}`);
+  }
+  if (!groups) return allow();
+  // Hydra replaces the whole access-token and ID-token extra sets with a 200, so both are echoed back with only groups changed.
+  return sendJson(res, 200, {
+    session: {
+      access_token: { ...(body.session.extra ?? {}), groups },
+      id_token: body.session.id_token?.id_token_claims?.ext ?? {},
+    },
+  });
 }
 
 /** The sweep period: a constant, overridable by OTHALA_REVOKE_SWEEP_SECONDS for the e2e suite only. Read here, not in config.ts. */

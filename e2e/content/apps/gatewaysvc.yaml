@@ -1,0 +1,18 @@
+# Gatewaysvc: the jwt client_credentials fixture (zze-jwt-access.spec.ts). No person is involved, so its access token's
+# groups are exactly consent.client_groups, supplied by the token hook.
+oidc:
+  client_id: gatewaysvc
+  client_name: Gateway service
+  grant_types:
+    - client_credentials
+  scope: groups
+  token_endpoint_auth_method: client_secret_basic
+  audience:
+    - https://gateway.othala.test
+  access_token_strategy: jwt
+  access_token_lifespan: 15m
+
+consent:
+  skip_access_check: true
+  client_groups:
+    - gateway-service

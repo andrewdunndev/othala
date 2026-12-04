@@ -2,7 +2,7 @@
 
 import type { Identity } from './types';
 import type { ClientManifest } from './manifests';
-import { shouldEmitGroups } from './manifests';
+import { isJwtClient, shouldEmitGroups } from './manifests';
 import { avatarPath, readAvatar } from './avatar';
 import { publicUrl } from './config';
 
@@ -180,6 +180,27 @@ const SCOPE_CLAIMS: Record<string, string[]> = {
   groups: ['groups'],
 };
 
+/** The groups an app's manifest binds (its access groups and group_role_map keys) that the identity holds; an app learns no others. */
+export function boundGroups(identity: Identity | null | undefined, manifest: ClientManifest | undefined | null): string[] {
+  if (!manifest) return [];
+  const bound = new Set([...manifest.accessGroups, ...Object.keys(manifest.groupRoleMap)]);
+  return (extractGroups(identity?.metadata_admin) ?? []).filter((g) => bound.has(g));
+}
+
+/**
+ * The `groups` claim of a jwt client's access token: the same bound set the ID token gets, always an array (an empty one
+ * says "none", not "unknown"). Undefined for an opaque client, when emit_groups_claim is false, or when the groups scope
+ * was not granted.
+ */
+export function accessTokenGroups(
+  identity: Identity | null | undefined,
+  manifest: ClientManifest | undefined | null,
+  grantedScope: readonly string[],
+): string[] | undefined {
+  if (!manifest || !isJwtClient(manifest) || !shouldEmitGroups(manifest) || !grantedScope.includes('groups')) return undefined;
+  return boundGroups(identity, manifest);
+}
+
 /** The ID-token claims for a consent; `sub` is Hydra's. Scope filtering runs last, so claim_emit cannot bypass it. */
 export function composeIDTokenClaims(
   identity: Identity | null | undefined,
@@ -194,8 +215,7 @@ export function composeIDTokenClaims(
 
   // An app learns only the stored groups its own manifest binds; the role's claim_emit is merged below.
   if (Array.isArray(claims.groups)) {
-    const bound = manifest ? new Set([...manifest.accessGroups, ...Object.keys(manifest.groupRoleMap)]) : new Set<string>();
-    const kept = (claims.groups as string[]).filter((g) => bound.has(g));
+    const kept = boundGroups(identity, manifest);
     if (kept.length > 0) claims.groups = kept;
     else delete claims.groups;
   }

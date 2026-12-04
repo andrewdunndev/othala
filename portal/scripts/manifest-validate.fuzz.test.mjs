@@ -26,6 +26,9 @@ function makeManifest({ clientId = 'test-client', redirectUris = [], audience = 
     groupRoleMap: {},
     emitGroupsClaim: null,
     skipAccessCheck: false,
+    accessTokenStrategy: '',
+    accessTokenLifespan: '',
+    clientGroups: [],
     sourcePath: `${clientId}.yaml`,
   };
 }

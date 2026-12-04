@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { parseAccessGroups } from './access-groups';
+import { GROUP_RE, parseAccessGroups } from './access-groups';
 import { CONTENT_DIR, IDENTITY_GROUPS } from './constants';
 
 export interface ClientRole {
@@ -39,6 +39,14 @@ export interface ClientManifest {
   groupRoleMap: Record<string, string>;
   /** `null` when absent, which means true. */
   emitGroupsClaim: boolean | null;
+  /** `oidc.access_token_strategy` as written: `jwt`, `opaque`, or empty (Hydra's default, opaque). Anything else is a lint error. */
+  accessTokenStrategy: string;
+  /** `oidc.access_token_lifespan` as written (a Go duration such as `15m`); empty leaves Hydra's default. */
+  accessTokenLifespan: string;
+  /** Groups a client_credentials token carries; `consent.client_groups`, each matching GROUP_RE. Used only with the jwt strategy. */
+  clientGroups: string[];
+  /** `consent.client_groups` is present but not a list. */
+  clientGroupsMalformed?: boolean;
   /** Disables the access gate for this app. */
   skipAccessCheck: boolean;
   /** An OIDC client that takes an aal1 passkey session where it would ask for step-up. Portal policy: only the app gate reads it. */
@@ -50,6 +58,11 @@ export interface ClientManifest {
   retiredIcon?: boolean;
   /** Why `presentation.launch_url` is unusable (not https, or not the host of `presentation.url`); absent when it is fine or unset. */
   launchUrlProblem?: string;
+}
+
+/** An app whose access tokens are signed JWTs carrying a groups claim. */
+export function isJwtClient(m: ClientManifest | undefined | null): boolean {
+  return m?.accessTokenStrategy === 'jwt';
 }
 
 /** Only an explicit `emit_groups_claim: false` suppresses. */
@@ -229,6 +242,9 @@ export function parseManifest(yamlText: string, filename: string): ClientManifes
       roles: [],
       groupRoleMap: {},
       emitGroupsClaim: null,
+      accessTokenStrategy: '',
+      accessTokenLifespan: '',
+      clientGroups: [],
       skipAccessCheck: readFlag(c, 'skip_access_check', file) ?? false,
       skipStepUp: readFlag(c, 'skip_step_up', file) ?? false,
       sourcePath: file,
@@ -263,6 +279,10 @@ export function parseManifest(yamlText: string, filename: string): ClientManifes
     roles: normaliseRoles(c.roles),
     groupRoleMap: normaliseGroupRoleMap(c.group_role_map),
     emitGroupsClaim: readFlag(c, 'emit_groups_claim', file),
+    accessTokenStrategy: o.access_token_strategy ? String(o.access_token_strategy) : '',
+    accessTokenLifespan: o.access_token_lifespan ? String(o.access_token_lifespan) : '',
+    clientGroups: Array.isArray(c.client_groups) ? c.client_groups.map(String) : [],
+    clientGroupsMalformed: c.client_groups !== undefined && !Array.isArray(c.client_groups),
     skipAccessCheck: readFlag(c, 'skip_access_check', file) ?? false,
     skipStepUp: readFlag(c, 'skip_step_up', file) ?? false,
     sourcePath: file,
@@ -399,6 +419,8 @@ function originOf(raw: string): string | null {
 
 /** The one client_id form: manifests, metadata_admin.roles keys and the registrar's `<CLIENT_ID>_CLIENT_SECRET` all key on it. */
 export const CLIENT_ID_RE = /^[a-z][a-z0-9]*$/;
+/** A Go duration as Hydra's per-client lifespans accept: one or more number-and-unit pairs. */
+const LIFESPAN_RE = /^([0-9]+(\.[0-9]+)?(ns|us|ms|s|m|h))+$/;
 
 /** Throws rather than sanitizing, so a malformed id never names a variable that cannot resolve. */
 export function secretEnvVar(clientId: string): string {
@@ -477,6 +499,26 @@ export function validateClients(set: ClientManifest[]): string[] {
 
     if (cm.grantTypes.includes('implicit') || cm.responseTypes.some((t) => t.split(/\s+/).includes('token'))) {
       errs.push(`${src}: the implicit grant (grant_types implicit, response_types token) is not allowed; use the code flow with PKCE`);
+    }
+
+    if (!['', 'jwt', 'opaque'].includes(cm.accessTokenStrategy)) {
+      errs.push(`${src}: oidc.access_token_strategy ${JSON.stringify(cm.accessTokenStrategy)} must be jwt or opaque`);
+    }
+    if (cm.accessTokenLifespan !== '' && (!LIFESPAN_RE.test(cm.accessTokenLifespan) || /^(0+(\.0+)?[a-zµ]+)+$/.test(cm.accessTokenLifespan))) {
+      errs.push(`${src}: oidc.access_token_lifespan ${JSON.stringify(cm.accessTokenLifespan)} must be a duration such as 15m or 1h30m`);
+    }
+    if (cm.clientGroupsMalformed) errs.push(`${src}: consent.client_groups must be a list of group names`);
+    if (isJwtClient(cm)) {
+      if (cm.accessTokenLifespan === '') {
+        errs.push(`${src}: oidc.access_token_strategy: jwt needs oidc.access_token_lifespan (a JWT cannot be revoked, so its lifetime is the bound)`);
+      }
+      if (!cm.scopes.includes('groups')) errs.push(`${src}: oidc.access_token_strategy: jwt needs groups in oidc.scope (the claim is gated on it)`);
+    }
+    for (const g of cm.clientGroups) {
+      if (!GROUP_RE.test(g)) errs.push(`${src}: consent.client_groups ${JSON.stringify(g)} must match ${GROUP_RE}`);
+    }
+    if (cm.clientGroups.length > 0 && !(isJwtClient(cm) && cm.grantTypes.includes('client_credentials'))) {
+      errs.push(`${src}: consent.client_groups needs oidc.access_token_strategy: jwt and the client_credentials grant`);
     }
 
     for (const role of cm.roles) {

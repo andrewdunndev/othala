@@ -1,0 +1,39 @@
+# Gateway: the jwt access-token fixture (zze-jwt-access.spec.ts; site manifest reference). Its access tokens are signed JWTs
+# carrying a groups claim of exactly the groups bound here, so a resource server can authorise without a userinfo call.
+presentation:
+  name: Gateway
+  description: A resource server that reads groups from a signed access token.
+  url: https://gateway.othala.test
+  icon: GW
+  auth_kind: oidc
+  access:
+    - gateway-access
+    - gateway-extra
+  order: 130
+
+oidc:
+  client_id: gateway
+  client_name: Gateway
+  grant_types:
+    - authorization_code
+    - refresh_token
+  response_types:
+    - code
+  scope: openid email groups offline_access
+  redirect_uris:
+    - https://gateway.othala.test/oauth/callback
+  token_endpoint_auth_method: client_secret_basic
+  audience:
+    - https://gateway.othala.test
+  skip_consent: true
+  access_token_strategy: jwt
+  access_token_lifespan: 15m
+
+consent:
+  roles:
+    member:
+      description: "Member: holds any bound group."
+      claim_emit:
+        groups: ["member"]
+  group_role_map:
+    gateway-access: member
