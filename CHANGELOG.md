@@ -8,6 +8,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Added
+
+- Any secret variable (`*_SECRET`, `*_PASS`, `*_PASSWORD`, `*_URI`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an unreadable or empty file; one trailing newline is stripped.
+
 ### Changed
 
 - The example deployment's database image moves from Postgres 18 to 19. A new Postgres major refuses to start on the old one's data directory, so an existing deployment upgrades with `just pg-major-upgrade <dir>` after pinning the new image (see DEPLOY.md, Upgrading): it dumps both databases, sets the old data directory aside as `docker.pre-upgrade` (kept for rollback), restores into the new major and checks every table's row count. The script is `deploy/example/pg-major-upgrade.sh`, usable without `just`. The upgrade job in CI proves this path whenever the previous release is on an older Postgres major.

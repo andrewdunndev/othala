@@ -2,6 +2,7 @@
 // A required var throws at load in production and takes a dev default elsewhere. Fixed topology lives in constants.ts.
 
 import { REQUIRED_IN_PRODUCTION, envNameErrors } from './env-names';
+import { resolveFileEnv } from './env-file';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -25,6 +26,8 @@ function requiredVar(name: (typeof REQUIRED_IN_PRODUCTION)[number], devDefault: 
   );
   return devDefault;
 }
+
+resolveFileEnv();
 
 // A retired or unknown name throws in every mode, naming the fix.
 const nameErrors = envNameErrors(process.env);
