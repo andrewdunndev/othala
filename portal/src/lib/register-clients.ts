@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { JsonPatch, OAuth2Client } from '@ory/client-fetch';
+import type { JsonPatch, OAuth2Client, OAuth2ClientTokenLifespans } from '@ory/client-fetch';
 import {
   droppedManifests,
   loadClientManifests,
+  isJwtClient,
   needsClientSecret,
   oidcClientManifests,
   secretEnvVar,
@@ -20,6 +21,7 @@ export interface OAuth2ClientApi {
   revokeOAuth2ConsentSessions(req: { subject: string; client: string }): Promise<unknown>;
   listOAuth2ClientsRaw(req: { pageSize: number; pageToken?: string }): Promise<{ value(): Promise<OAuth2Client[]>; raw: { headers: Headers } }>;
   patchOAuth2Client(req: { id: string; jsonPatch: JsonPatch[] }): Promise<unknown>;
+  setOAuth2ClientLifespans(req: { id: string; oAuth2ClientTokenLifespans: OAuth2ClientTokenLifespans }): Promise<unknown>;
 }
 
 export interface RegisterOptions {
@@ -61,6 +63,8 @@ export function accessFingerprint(m: ClientManifest): string {
     roles: m.roles.map((r) => ({ name: r.name, claimEmit: r.claimEmit })),
     emitGroupsClaim: m.emitGroupsClaim,
     scopes: [...m.scopes].sort(),
+    // Only a jwt client adds keys, so every existing client's digest is unchanged and an upgrade revokes nothing.
+    ...(isJwtClient(m) ? { accessTokenStrategy: 'jwt', clientGroups: [...m.clientGroups].sort() } : {}),
   };
   return createHash('sha256').update(canonical(access)).digest('hex');
 }
@@ -109,8 +113,28 @@ export function buildClientBody(
   if (m.backchannelLogoutSessionRequired) {
     body.backchannel_logout_session_required = true;
   }
+  if (m.accessTokenStrategy) body.access_token_strategy = m.accessTokenStrategy;
   if (secret) body.client_secret = secret;
   return body;
+}
+
+/**
+ * The manifest's `access_token_lifespan` on every grant a client uses. Hydra's lifespans endpoint changes only those
+ * fields, while the client PUT replaces the whole record, so dropping the key from the manifest returns the client to
+ * Hydra's default on the next pass. Called only when the manifest sets one.
+ */
+async function applyAccessTokenLifespan(api: OAuth2ClientApi, m: ClientManifest): Promise<void> {
+  if (!m.accessTokenLifespan) return;
+  const l = m.accessTokenLifespan;
+  await api.setOAuth2ClientLifespans({
+    id: m.clientId,
+    oAuth2ClientTokenLifespans: {
+      authorization_code_grant_access_token_lifespan: l,
+      refresh_token_grant_access_token_lifespan: l,
+      device_authorization_grant_access_token_lifespan: l,
+      client_credentials_grant_access_token_lifespan: l,
+    },
+  });
 }
 
 function resolveSecret(
@@ -149,6 +173,7 @@ export async function registerClient(
     const metadata = (fp: string) => ({ ...(existing.metadata as object | null), othala: { fingerprint: fp } });
     body.metadata = metadata(changed ? stored : fingerprint);
     await api.setOAuth2Client({ id: m.clientId, oAuth2Client: body });
+    await applyAccessTokenLifespan(api, m);
     if (changed) {
       await revoke(m.clientId);
       await api.patchOAuth2Client({ id: m.clientId, jsonPatch: [{ op: 'add', path: '/metadata', value: metadata(fingerprint) }] });
@@ -157,6 +182,7 @@ export async function registerClient(
   }
   body.metadata = { othala: { fingerprint } };
   await api.createOAuth2Client({ oAuth2Client: body });
+  await applyAccessTokenLifespan(api, m);
   return { clientId: m.clientId, action: 'created' };
 }
 
