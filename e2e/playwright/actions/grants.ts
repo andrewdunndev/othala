@@ -11,13 +11,21 @@ import { loginViaJsonApi, totpStepUp } from './login';
 import { requireEnv } from './oidc';
 import { TEST_PASSWORD } from './identity';
 
-export async function authorizeOffline(ctx: BrowserContext, baseURL: string): Promise<string> {
+/** An e2e fixture app's client: its id, redirect URI and the env var holding its secret. */
+export interface GrantApp {
+  clientId: string;
+  redirectUri: string;
+  secretEnv: string;
+}
+export const GRAFANA_APP: GrantApp = { clientId: GRAFANA_CLIENT_ID, redirectUri: GRAFANA_REDIRECT_URI, secretEnv: 'GRAFANA_CLIENT_SECRET' };
+
+export async function authorizeOffline(ctx: BrowserContext, baseURL: string, app: GrantApp = GRAFANA_APP): Promise<string> {
   let url =
     `${baseURL}/oauth2/auth` +
-    `?client_id=${GRAFANA_CLIENT_ID}` +
+    `?client_id=${app.clientId}` +
     `&response_type=code` +
     `&scope=${encodeURIComponent('openid email groups offline_access')}` +
-    `&redirect_uri=${encodeURIComponent(GRAFANA_REDIRECT_URI)}` +
+    `&redirect_uri=${encodeURIComponent(app.redirectUri)}` +
     `&state=grants-state` +
     `&nonce=grants-nonce`;
   for (let hop = 0; hop < 10; hop++) {
@@ -26,7 +34,7 @@ export async function authorizeOffline(ctx: BrowserContext, baseURL: string): Pr
     if (!loc) throw new Error(`authorize chain stalled at hop ${hop} (${url}): status ${resp.status()}`);
     const parsed = new URL(loc, baseURL);
     if (parsed.searchParams.get('error')) throw new Error(`authorize denied: ${loc}`);
-    if (loc.startsWith('https://grafana.othala.test')) {
+    if (loc.startsWith(new URL(app.redirectUri).origin)) {
       const code = parsed.searchParams.get('code');
       if (!code) throw new Error(`no code at terminus: ${loc}`);
       return code;
@@ -36,8 +44,8 @@ export async function authorizeOffline(ctx: BrowserContext, baseURL: string): Pr
   throw new Error(`authorize chain did not terminate in 10 hops (last: ${url})`);
 }
 
-export async function tokenGrant(ctx: BrowserContext, hydraPublicURL: string, form: Record<string, string>) {
-  const basic = Buffer.from(`${GRAFANA_CLIENT_ID}:${requireEnv('GRAFANA_CLIENT_SECRET')}`).toString('base64');
+export async function tokenGrant(ctx: BrowserContext, hydraPublicURL: string, form: Record<string, string>, app: GrantApp = GRAFANA_APP) {
+  const basic = Buffer.from(`${app.clientId}:${requireEnv(app.secretEnv)}`).toString('base64');
   return ctx.request.post(`${hydraPublicURL}/oauth2/token`, {
     headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' },
     form,

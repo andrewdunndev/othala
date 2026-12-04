@@ -10,6 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Added
 
+- Per-client JWT access tokens with a groups claim. `oidc.access_token_strategy: jwt` makes a client's access tokens signed JWTs carrying `groups` (the bound groups its ID token gets, under `ext`), recomputed at refresh by the token hook; `oidc.access_token_lifespan` sets the client's access-token lifespan through Hydra's per-client lifespans API; `consent.client_groups` gives a `client_credentials` client its groups. Opaque remains the default and no existing client's grants are affected.
 - Any secret variable (a name ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an empty path or an unreadable or empty file; one trailing newline is stripped.
 
 ### Changed

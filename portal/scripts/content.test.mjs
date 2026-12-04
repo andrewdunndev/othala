@@ -32,7 +32,7 @@ function errorsFor(files, dirs = []) {
 
 test('the shipped example tree checks clean, and its confidential clients need secrets', () => {
   assert.deepEqual(contentErrors(example, COURIER), []);
-  assert.deepEqual(clientSecretNames(example), ['AUDIOBOOKSHELF_CLIENT_SECRET', 'GRAFANA_CLIENT_SECRET', 'PROMPTDESK_CLIENT_SECRET']);
+  assert.deepEqual(clientSecretNames(example), ['AUDIOBOOKSHELF_CLIENT_SECRET', 'GATEWAY_CLIENT_SECRET', 'GRAFANA_CLIENT_SECRET', 'PROMPTDESK_CLIENT_SECRET']);
 });
 
 test('a full good tree checks clean, dot-entries skipped', () => {
