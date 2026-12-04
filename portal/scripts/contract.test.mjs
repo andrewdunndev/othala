@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const portal = fileURLToPath(new URL('../', import.meta.url));
 // These tests run the real config CLI in a child process (cold node + tsx transform, ~1-2s idle, many times that on a
 // loaded host), so this file's per-test timeout is raised here, not in the global config.
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 const example = join(root, 'deploy/example');
 const scratch = mkdtempSync(join(tmpdir(), 'othala-contract-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));

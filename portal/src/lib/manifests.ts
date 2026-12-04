@@ -93,6 +93,8 @@ export function appsDir(): string {
 export interface Dropped {
   file: string;
   reason: string;
+  /** Set when the file parsed far enough to name its client; a file that failed to parse has none. */
+  clientId?: string;
 }
 
 interface CacheEntry {
@@ -345,7 +347,7 @@ function quarantine(manifests: ClientManifest[], dropped: Dropped[]): ClientMani
         : validateClients([m]).join('; ');
     if (reason) {
       console.warn(`manifests: dropping ${m.sourcePath}: ${reason}`);
-      dropped.push({ file: m.sourcePath, reason });
+      dropped.push({ file: m.sourcePath, reason, clientId: m.clientId });
     }
     return !reason;
   });
@@ -533,6 +535,9 @@ export function validateClients(set: ClientManifest[]): string[] {
 
     if (cm.apiKeys && (cm.presentationOnly || !needsClientSecret(cm) || cm.redirectUris.length > 0)) {
       errs.push(`${src}: consent.api_keys needs a dedicated confidential client: an oidc: block with a client secret and no redirect_uris`);
+    }
+    if (cm.apiKeys && cm.grantTypes.length > 0 && !(cm.grantTypes.length === 1 && cm.grantTypes[0] === 'client_credentials')) {
+      errs.push(`${src}: consent.api_keys client may declare only grant_types [client_credentials] (or none): it is read by a resource server, never signed in to`);
     }
     if (cm.apiKeys && cm.skipAccessCheck) {
       errs.push(`${src}: consent.api_keys cannot be combined with consent.skip_access_check: an app open to everyone binds no group, so its keys would be minted and never listed`);

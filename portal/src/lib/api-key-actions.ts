@@ -93,5 +93,7 @@ export function keyPageRedirect(manifest: ClientManifest | undefined, identity: 
 /** Minting a bearer that outlives the session needs a recent sign-in; revoking does not. Returns the re-authentication redirect, or null. */
 export function keyCreateReauth(fd: FormData, session: Session, returnTo: string): string | null {
   if (fd.get('action') !== 'key-create' || isSessionFresh(session, ADMIN_FRESHNESS_HOURS)) return null;
-  return browserFlows.login({ refresh: true, returnTo });
+  // An aal2 session is timed from its newest second-factor step, so the refresh must ask for aal2 or it never turns fresh.
+  const aal = session.authenticator_assurance_level === 'aal2' ? ('aal2' as const) : undefined;
+  return browserFlows.login({ ...(aal ? { aal } : {}), refresh: true, returnTo });
 }

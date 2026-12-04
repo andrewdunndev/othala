@@ -1,7 +1,7 @@
 // Invariant: a key is oth_ plus 32 random bytes, stored only as the sha256 of the whole string; storage is read tolerantly and written strictly.
 
 import { describe, it, expect } from 'vitest';
-import { API_KEY_PREFIX, hashApiKey, keysForClient, newApiKey, readApiKeys } from './api-keys';
+import { API_KEY_PREFIX, UNNAMED_KEY, hashApiKey, keysForClient, newApiKey, readApiKeys, apiKeysPath } from './api-keys';
 import { MetadataAdminError, validateMetadataAdmin } from './metadata-admin';
 
 const H1 = 'a'.repeat(64);
@@ -28,12 +28,19 @@ describe('readApiKeys', () => {
         [H1]: entry(),
         short: entry(),
         [H2]: entry({ client_id: 'Bad Id' }),
-        ['c'.repeat(64)]: entry({ name: '' }),
         ['d'.repeat(64)]: entry({ created_at: 'yesterday' }),
         ['e'.repeat(64)]: 'nope',
       },
     });
     expect(Object.keys(read)).toEqual([H1]);
+  });
+
+  it('keeps a key whose name fails today\'s rules under a fallback name, so a label never decides validity', () => {
+    const C = 'c'.repeat(64);
+    const read = readApiKeys({ api_keys: { [C]: entry({ name: '' }), [H1]: entry({ name: 42 }) } });
+    expect(Object.keys(read).sort()).toEqual([C, H1].sort());
+    expect(read[C].name).toBe(UNNAMED_KEY);
+    expect(keysForClient({ api_keys: { [C]: entry({ name: ' ' }) } }, 'keysvc').map(([h]) => h)).toEqual([C]);
   });
 
   it('is empty for absent or wrongly shaped values', () => {
@@ -59,5 +66,16 @@ describe('validateMetadataAdmin api_keys', () => {
     ['an array', [entry()]],
   ])('rejects %s', (_label, api_keys) => {
     expect(() => validateMetadataAdmin({ api_keys })).toThrow(MetadataAdminError);
+  });
+});
+
+describe('apiKeysPath', () => {
+  const m = (over: object) => ({ apiKeys: true, presentationOnly: false, sourcePath: 'keysvc.yaml', clientId: 'keysvc', ...over });
+  it('links the app a tile fronts when its manifest sets api_keys, and nothing else', () => {
+    expect(apiKeysPath('keysvc', [m({})])).toBe('/account/keys/keysvc');
+    expect(apiKeysPath('keysvc', [m({ sourcePath: 'keysvc.yml' })])).toBe('/account/keys/keysvc');
+    expect(apiKeysPath('keysvc', [m({ apiKeys: false })])).toBeUndefined();
+    expect(apiKeysPath('keysvc', [m({ presentationOnly: true })])).toBeUndefined();
+    expect(apiKeysPath('other', [m({})])).toBeUndefined();
   });
 });

@@ -16,6 +16,12 @@ describe('consent.api_keys lint', () => {
     expect(errors(yaml('  redirect_uris: [\'https://keys.example.test/cb\']\n'))).toHaveLength(1);
     expect(errors('presentation:\n  access: [keys-access]\nconsent:\n  api_keys: true\n')).toHaveLength(1);
   });
+  it('rejects a key client that declares any grant but client_credentials', () => {
+    const base = '  token_endpoint_auth_method: client_secret_basic\n';
+    expect(errors(yaml(`  grant_types: [authorization_code]\n${base}`))).toHaveLength(1);
+    expect(errors(yaml(`  grant_types: [client_credentials, refresh_token]\n${base}`))).toHaveLength(1);
+    expect(errors(yaml(base))).toEqual([]);
+  });
   it('rejects api_keys together with skip_access_check, which binds no group', () => {
     const ok = 'presentation:\n  access: [keys-access]\noidc:\n  client_id: keysvc\n  audience: [\'https://keys.example.test\']\n  scope: groups\n  grant_types: [client_credentials]\n  token_endpoint_auth_method: client_secret_basic\nconsent:\n  api_keys: true\n  skip_access_check: true\n';
     expect(errors(ok)).toHaveLength(1);

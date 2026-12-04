@@ -41,9 +41,10 @@ corpus is the same locally and in CI. Each check is a row in a data table with
 an embedded canary; a check that scans nothing or whose pattern misses its
 canary is an error, never a pass.
 
-`check-purity` runs on every pipeline; `check-portal` and e2e run on every MR, on tags
-and on web/api runs. `e2e-upgrade` runs on tags, web/api runs and MRs that touch
-`deploy/`, `kratos/`, `hydra/`, `DEPLOY.md` or the upgrade harness. A push to main runs `check-purity` and the catalog's component jobs, and none of the heavy chain.
+`check-purity` runs on every pipeline. `check-portal` runs on every MR, on tags and on web/api runs. e2e and
+`e2e-upgrade` are not MR gates: they run on tags, the nightly schedule, or on demand with `RUN_E2E=1`. A push to main
+runs `check-purity` and the catalog's component jobs, and none of the heavy chain. `just preflight` and `CI.md` are the
+authority on which job runs when.
 
 ## Conventions that hold the design together
 

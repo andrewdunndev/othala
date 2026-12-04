@@ -20,7 +20,7 @@ export interface GatewayRow {
  * What the resource server reads: for each key of this app, its hash, its owner and the groups the manifest binds that the
  * owner holds. An owner the access gate refuses, or with no bound group, contributes nothing (never `groups: []`), so
  * removing a person's group or deactivating them ends their keys at the next read. Nothing else leaves: not the name.
- * `onBad` is told the id of an identity that could not be read.
+ * A hash held by two identities is dropped from both. `onBad` is told the id of an identity that could not be read.
  */
 export function gatewayRows(identities: Identity[], manifest: ClientManifest, onBad: (id: unknown, err: unknown) => void = () => {}): GatewayRow[] {
   const rows: GatewayRow[] = [];
@@ -39,7 +39,12 @@ export function gatewayRows(identities: Identity[], manifest: ClientManifest, on
       onBad(identity?.id, err);
     }
   }
-  return rows.sort((a, b) => (a.owner === b.owner ? (a.hash < b.hash ? -1 : 1) : a.owner < b.owner ? -1 : 1));
+  // One hash under two owners cannot be attributed, so it is served for neither: fail closed, and say so.
+  const owners = new Map<string, Set<string>>();
+  for (const r of rows) owners.set(r.hash, (owners.get(r.hash) ?? new Set()).add(r.owner));
+  const shared = new Set([...owners].filter(([, o]) => o.size > 1).map(([h]) => h));
+  for (const h of shared) onBad([...owners.get(h)!].join(','), new Error(`api key hash ${h} held by more than one identity; dropped from all`));
+  return rows.filter((r) => !shared.has(r.hash)).sort((a, b) => (a.owner === b.owner ? (a.hash < b.hash ? -1 : 1) : a.owner < b.owner ? -1 : 1));
 }
 
 /** The HTTP Basic credentials of an Authorization header, or null. */

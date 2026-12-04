@@ -9,6 +9,7 @@ import type { ClientManifest } from './manifests';
 const app = { clientId: 'keysvc', accessGroups: ['keys-access', 'keys-extra'], groupRoleMap: {}, roles: [], skipAccessCheck: false } as unknown as ClientManifest;
 const H = hashApiKey('oth_pinned');
 const H2 = hashApiKey('oth_other');
+const H3 = hashApiKey('oth_third');
 const keys = (...hashes: string[]) => Object.fromEntries(hashes.map((h) => [h, { client_id: 'keysvc', name: 'laptop', created_at: '2026-12-01T10:00:00.000Z' }]));
 const owner = (id: string, groups: string[], over: object = {}) =>
   identity({ id, metadataAdmin: { groups, api_keys: keys(H) } as never, ...over });
@@ -36,8 +37,8 @@ describe('gatewayRows', () => {
   it('lists only this app\'s keys, sorted by owner then hash', () => {
     const other = identity({ id: 'u0', metadataAdmin: { groups: ['keys-access'], api_keys: { [H]: { client_id: 'elsewhere', name: 'x', created_at: '2026-12-01T10:00:00Z' } } } as never });
     const a = identity({ id: 'u2', metadataAdmin: { groups: ['keys-access'], api_keys: keys(H, H2) } as never });
-    const rows = gatewayRows([a, owner('u1', ['keys-access']), other], app);
-    expect(rows.map((r) => [r.owner, r.hash])).toEqual([['u1', `sha256:${H}`], ...[H, H2].sort().map((h) => ['u2', `sha256:${h}`])]);
+    const rows = gatewayRows([a, identity({ id: 'u1', metadataAdmin: { groups: ['keys-access'], api_keys: keys(H3) } as never }), other], app);
+    expect(rows.map((r) => [r.owner, r.hash])).toEqual([['u1', `sha256:${H3}`], ...[H, H2].sort().map((h) => ['u2', `sha256:${h}`])]);
   });
 
   it('omits an owner whose only matching group is not canonical, and one holding a malformed group beside a good one', () => {
@@ -48,6 +49,15 @@ describe('gatewayRows', () => {
   it('omits an owner of an app with no access groups (skip_access_check): no bound group, no key', () => {
     const open = { ...app, accessGroups: [], skipAccessCheck: true } as unknown as ClientManifest;
     expect(gatewayRows([owner('u1', ['everyone', 'keys-access'])], open)).toEqual([]);
+  });
+
+  it('serves a hash held by two owners for neither, and logs it, while another key stays', () => {
+    const a = identity({ id: 'u1', metadataAdmin: { groups: ['keys-access'], api_keys: keys(H, H2) } as never });
+    const b = identity({ id: 'u2', metadataAdmin: { groups: ['keys-access'], api_keys: keys(H) } as never });
+    const bad: unknown[] = [];
+    const rows = gatewayRows([a, b], app, (id) => bad.push(id));
+    expect(rows).toEqual([{ hash: `sha256:${H2}`, owner: 'u1', groups: ['keys-access'] }]);
+    expect(bad).toEqual(['u1,u2']);
   });
 
   it('skips a malformed identity, naming its id, and keeps the rest', () => {

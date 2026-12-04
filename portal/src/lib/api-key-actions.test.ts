@@ -201,6 +201,10 @@ describe('the page gate, end to end', () => {
     const stale = session({ authenticated_at: new Date(Date.now() - 48 * 3600e3).toISOString() });
     const form = (action: string) => new URLSearchParams({ action }) as unknown as FormData;
     expect(keyCreateReauth(form('key-create'), stale, '/p')).toMatch(/refresh=true/);
+    expect(keyCreateReauth(form('key-create'), stale, '/p')).not.toMatch(/aal=/);
+    // An aal2 session is timed from its second factor, so only an aal2 refresh turns it fresh.
+    const staleAal2 = session({ authenticator_assurance_level: 'aal2', authentication_methods: [{ method: 'totp', aal: 'aal2', completed_at: new Date(Date.now() - 48 * 3600e3).toISOString() }] });
+    expect(keyCreateReauth(form('key-create'), staleAal2, '/p')).toMatch(/aal=aal2/);
     expect(keyCreateReauth(form('key-revoke'), stale, '/p')).toBeNull();
     expect(keyCreateReauth(form('key-create'), session(), '/p')).toBeNull();
   });

@@ -29,6 +29,8 @@ import { getSession, browserFlows } from '../lib/kratos';
 import { slide } from '../lib/session-slide';
 import { stepUpAtLanding } from '../lib/gate';
 import { getIdentity } from '../lib/admin-api';
+import { apiKeysPath } from '../lib/api-keys';
+import { servingManifests } from '../lib/manifest-store';
 import { parseIdentity } from '../lib/identity-facts';
 import HeaderActions from '../components/HeaderActions.astro';
 import Avatar from '../components/Avatar.astro';
@@ -112,6 +114,7 @@ const { visible: visibleTiles, ungrouped: ungroupedTiles, groups: tileGroups } =
 // Per-tile presentation for this person: prerequisite state (the admin's marks), requirement definitions, the guide
 // outline.
 const requirementSet = loadRequirements();
+const keyManifests = servingManifests();
 const markedPrerequisites = identity?.metadata_admin?.prerequisites ?? [];
 const views = new Map(
   visibleTiles.map((t: AppTile) => {
@@ -275,7 +278,7 @@ const devLinks = [
             </div>
             <div data-slot="body">
               <GuideSections guide={v.guide} topic={t.name} />
-              <p class="app-modal-more mono"><a href={`/apps/${encodeURIComponent(t.slug)}`}>Open as a page →</a></p>
+              <p class="app-modal-more mono"><a href={`/apps/${encodeURIComponent(t.slug)}`}>Open as a page →</a>{apiKeysPath(t.slug, keyManifests) && <>{' · '}<a href={apiKeysPath(t.slug, keyManifests)}>API keys →</a></>}</p>
             </div>
           </template>
         );

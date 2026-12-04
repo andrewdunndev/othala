@@ -17,6 +17,11 @@ vi.mock('./manifest-store', () => ({
   servingManifests: () => Object.values(MANIFESTS),
 }));
 
+vi.mock('./manifests', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./manifests')>()),
+  droppedManifests: () => [{ file: 'lint.yml', reason: 'bad', clientId: 'lintdrop' }, { file: 'unparsed.yml', reason: 'bad' }],
+}));
+
 import { handleApiKeys } from '../server/listen';
 import { listIdentities } from './admin-api';
 import { hashApiKey } from './api-keys';
@@ -72,6 +77,19 @@ describe('GET /admin/api-keys', () => {
     expect(off.body).toBe('[]');
     expect(off.headers['Cache-Control']).toBe('no-store');
     expect((await call(basic('plain', 'wrong'), one)).code).toBe(401);
+  });
+
+  it('a client whose manifest was dropped by lint gets an empty list for its secret, so a puller drops its keys; a wrong secret still gets 401', async () => {
+    process.env.LINTDROP_CLIENT_SECRET = 's3cret-value';
+    try {
+      const dropped = await call(basic('lintdrop', 's3cret-value'), one);
+      expect(dropped.code).toBe(200);
+      expect(dropped.body).toBe('[]');
+      expect((await call(basic('lintdrop', 'wrong'), one)).code).toBe(401);
+      expect((await call(basic('unparsed', 's3cret-value'), one)).code).toBe(401);
+    } finally {
+      delete process.env.LINTDROP_CLIENT_SECRET;
+    }
   });
 
   it('refuses a client whose secret is not set', async () => {
