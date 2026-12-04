@@ -2,9 +2,8 @@
 // ADMIN (4431 on PORTAL_ADMIN_BIND_HOST, default 127.0.0.1 outside production): its own mux for /healthz, /readyz, the seven Kratos webhooks
 // (recovery-gate, login-code-gate, profile-gate, second-factor-gate, profile-sessions, passkey-prune, revoke-grants) and Hydra's token-hook; never delegates to Astro. Also runs the grant sweep timer.
 // RECOVERY_GATE_SECRET guards the webhooks: constant-time compare, fail-closed when unset.
-// Bundled by build:listener; run with `node ./dist/server/listen.mjs` after `npm run build`.
-// Nothing imported statically may load lib/config.ts: it throws on the first missing production var, before
-// startupEnvErrors can report them all. Env reads that config.ts also owns stay here for that reason.
+// Bundled by build:listener from boot.ts; run with `node ./dist/server/listen.mjs` after `npm run build`.
+// boot.ts checks the env before importing this module, which loads lib/config.ts and throws on the first missing var.
 
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
@@ -14,18 +13,14 @@ import { revokeHydraSessions } from '../lib/revoke';
 import { decideAccess } from '../lib/gate';
 import { secondFactorChangeVerdict, SECOND_FACTOR_UNAVAILABLE } from '../lib/second-factor-gate';
 import { emailChangeVerdict, usernameChangeVerdict, PROFILE_UPDATE_UNAVAILABLE } from '../lib/profile-gate';
-import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL, SECRET_MIN_BYTES } from '../lib/constants';
-import { REQUIRED_IN_PRODUCTION } from '../lib/env-names';
-import { resolveFileEnv } from '../lib/env-file';
+import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL } from '../lib/constants';
 import type { Identity } from '../lib/types';
 import { upstream } from '../lib/oauth2-handlers';
+import { adminBindHost } from './startup-env';
 
 const PORT = 8080;
 const HOST = '0.0.0.0';
 const ADMIN_PORT = 4431; // Kratos webhooks in kratos.yml target this port
-const isProd = () => process.env.NODE_ENV === 'production';
-/** The admin bind address: required in production, loopback in dev and test. Read lazily so tests can set it. */
-const adminBindHost = () => process.env.PORTAL_ADMIN_BIND_HOST ?? (isProd() ? '' : '127.0.0.1');
 
 /** The Kratos admin client the hooks call; a parameter so tests can stand in a stub. */
 const ADMIN_CLIENT = { getIdentity, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
@@ -468,57 +463,8 @@ export async function createPublicServer() {
   });
 }
 
-/**
- * Fail-closed startup checks (pure; test helper): a missing or short secret, or a wildcard PORTAL_ADMIN_BIND_HOST, each push a
- * FATAL message. In production PORTAL_ADMIN_BIND_HOST must be set; elsewhere it defaults to loopback.
- */
-export function startupEnvErrors(): string[] {
-  const errors: string[] = [];
-  for (const name of ['RECOVERY_GATE_SECRET', 'CSRF_SECRET']) {
-    const value = process.env[name] ?? '';
-    if (!value.trim()) {
-      errors.push(`[portal] FATAL: ${name} is not set or empty — refusing to start`);
-    } else if (Buffer.byteLength(value, 'utf8') < SECRET_MIN_BYTES) {
-      errors.push(`[portal] FATAL: ${name} is shorter than ${SECRET_MIN_BYTES} bytes (UTF-8) — refusing to start`);
-    }
-  }
-
-  // Production only: config.ts throws on these at first import, this surfaces it at boot instead of on the first request.
-  if (isProd()) {
-    for (const name of REQUIRED_IN_PRODUCTION) {
-      if (!(process.env[name] ?? '').trim()) errors.push(`[portal] FATAL: ${name} is not set or empty — refusing to start`);
-    }
-  }
-
-  const bind = adminBindHost();
-  if (isProd() && !bind.trim()) {
-    errors.push('[portal] FATAL: PORTAL_ADMIN_BIND_HOST is not set or empty — refusing to start');
-  } else if (bind === '0.0.0.0' || bind === '::' || bind === '') {
-    errors.push(`[portal] FATAL: PORTAL_ADMIN_BIND_HOST is a wildcard address (${JSON.stringify(bind)}) — the admin port must be bound to an internal-network address, never a wildcard (0.0.0.0, :: or empty)`);
-  }
-
-  return errors;
-}
-
-/** Fatal-exits if startupEnvErrors() finds anything. Called before binding any socket. */
-function assertStartupEnv(): void {
-  let errors: string[];
-  try {
-    resolveFileEnv();
-    errors = startupEnvErrors();
-  } catch (e) {
-    errors = [`[portal] FATAL: ${(e as Error).message}`];
-  }
-  if (errors.length > 0) {
-    for (const msg of errors) console.error(msg);
-    process.exit(1);
-  }
-}
-
-// Bind both listeners only when run as the entrypoint (tests import the pure mux).
-if (import.meta.url === `file://${process.argv[1]}`) {
-  assertStartupEnv();
-
+/** Binds both listeners; boot.ts calls it (tests import the pure mux). */
+export async function serve(): Promise<void> {
   const publicServer = await createPublicServer();
   publicServer.listen(PORT, HOST, () => {
     console.log(`[portal] public listener on http://${HOST}:${PORT}`);
