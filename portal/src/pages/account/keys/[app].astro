@@ -1,0 +1,118 @@
+---
+// /account/keys/<app>: a person mints and revokes their own static API keys for an app whose manifest sets
+// consent.api_keys. Gated like entry to the app (decideAccess, step-up honoured). A key is shown once, in the 200
+// response to the create POST: no redirect, cookie or log carries it, and the page is never cached.
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', 'no-store, max-age=0');
+Astro.response.headers.set('Pragma', 'no-cache');
+
+import FocusPage from '../../../components/FocusPage.astro';
+import { browserFlows, getSession } from '../../../lib/kratos';
+import { getIdentityWithoutCredentials, patchApiKey } from '../../../lib/admin-api';
+import { servingManifest } from '../../../lib/manifest-store';
+import { decideAccess } from '../../../lib/gate';
+import { csrfRefusal, signToken } from '../../../lib/csrf';
+import { keysForClient, MAX_API_KEYS } from '../../../lib/api-keys';
+import { API_KEY_NAME_HINT, createApiKey, revokeApiKey } from '../../../lib/api-key-actions';
+import type { Identity } from '../../../lib/types';
+
+const manifest = servingManifest(String(Astro.params.app ?? ''));
+if (!manifest?.apiKeys) return Astro.redirect('/auth/error?reason=not-found');
+
+const returnTo = Astro.url.pathname;
+let session;
+try {
+  session = await getSession(Astro.request.headers.get('cookie') ?? undefined);
+} catch {
+  return Astro.redirect('/auth/error?reason=auth-unreachable');
+}
+if (!session?.active || !session.identity) return Astro.redirect(browserFlows.login({ returnTo }));
+const identityId = session.identity.id;
+
+let identity: Identity;
+try {
+  identity = await getIdentityWithoutCredentials(identityId);
+} catch (err) {
+  console.error('[othala/api-keys] identity read failed:', (err as Error)?.message ?? err);
+  return Astro.redirect('/auth/error?reason=unavailable');
+}
+const access = decideAccess(identity, { app: manifest }, session);
+if ('deny' in access) return Astro.redirect('/auth/error?reason=not-authorised');
+if ('stepUp' in access) return Astro.redirect(browserFlows.login({ aal: 'aal2', returnTo }));
+
+let notice: { tone: 'danger' | 'success'; text: string } | null = null;
+let shownKey: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action') ?? '');
+  const verb = action === 'key-create' || action === 'key-revoke' ? action : '';
+  if (verb === '' || csrfRefusal(String(fd.get('csrf_token') ?? ''), identityId, verb) !== null) {
+    notice = { tone: 'danger', text: 'That form expired. Nothing was changed; try again.' };
+  } else {
+    try {
+      if (verb === 'key-create') {
+        const made = await createApiKey({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, fd.get('name'));
+        if ('key' in made) shownKey = made.key;
+        else notice = { tone: 'danger', text: made.error === 'limit' ? `You can hold ${MAX_API_KEYS} keys. Revoke one first.` : API_KEY_NAME_HINT };
+      } else {
+        const gone = await revokeApiKey({ getIdentityWithoutCredentials, patchApiKey }, identityId, manifest.clientId, fd.get('hash'));
+        notice = 'ok' in gone ? { tone: 'success', text: 'Key revoked.' } : { tone: 'danger', text: gone.error === 'busy' ? 'The key could not be revoked. Try again.' : 'That key was not found.' };
+      }
+    } catch (err) {
+      console.error('[othala/api-keys] write failed:', (err as Error)?.message ?? err);
+      shownKey = null;
+      notice = { tone: 'danger', text: 'This is not responding right now. Nothing was changed; try again in a minute.' };
+    }
+    if (notice === null || notice.tone === 'success' || shownKey !== null) {
+      try {
+        identity = await getIdentityWithoutCredentials(identityId);
+      } catch {
+        notice = { tone: 'danger', text: 'The list could not be refreshed. Reload the page.' };
+      }
+    }
+  }
+}
+
+const keys = keysForClient(identity.metadata_admin, manifest.clientId);
+const tok = (action: string) => signToken(identityId, action);
+---
+<FocusPage title={`${manifest.clientName} keys`} lede="Keys act as you, with the access you have in this app. Revoke any you no longer use." tabTitle="API keys" description="Create and revoke API keys." back={{ href: '/', label: 'Home' }}>
+  {notice && <div class={`notice notice-${notice.tone}`} role="status">{notice.text}</div>}
+  {shownKey && (
+    <section class="panel focus-card" aria-labelledby="h-new">
+      <h2 id="h-new">Your new key</h2>
+      <p class="hint">Copy it now. It is not shown again, and it cannot be recovered.</p>
+      <p><code id="new-key" class="code-input">{shownKey}</code></p>
+    </section>
+  )}
+  <section class="panel focus-card" aria-labelledby="h-keys">
+    <h2 id="h-keys">Your keys</h2>
+    {keys.length === 0 && <p class="hint">No keys yet.</p>}
+    <ul class="key-list">
+      {keys.map(([hash, entry]) => (
+        <li>
+          <span class="key-name">{entry.name}</span>
+          <span class="hint">created {entry.created_at.slice(0, 10)}</span>
+          <form method="POST" enctype="application/x-www-form-urlencoded">
+            <input type="hidden" name="csrf_token" value={tok('key-revoke')} />
+            <input type="hidden" name="action" value="key-revoke" />
+            <input type="hidden" name="hash" value={hash} />
+            <button type="submit" class="button">Revoke</button>
+          </form>
+        </li>
+      ))}
+    </ul>
+  </section>
+  <form method="POST" enctype="application/x-www-form-urlencoded" class="panel focus-card focus-form">
+    <input type="hidden" name="csrf_token" value={tok('key-create')} />
+    <input type="hidden" name="action" value="key-create" />
+    <div class="field">
+      <label for="key-name">Name</label>
+      <input id="key-name" name="name" type="text" maxlength="40" autocomplete="off" required />
+      <p class="hint">{API_KEY_NAME_HINT}</p>
+    </div>
+    <button type="submit" class="button button-primary focus-btn">Create key</button>
+  </form>
+</FocusPage>

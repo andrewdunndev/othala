@@ -9,6 +9,7 @@ import type {
 } from '@ory/client-fetch';
 import type { Identity } from './types';
 import { validateMetadataAdmin } from './metadata-admin';
+import { API_KEY_HASH_RE, readApiKeys, type ApiKeyEntry } from './api-keys';
 import { readAvatar, type Avatar } from './avatar';
 import { passkeyCredentialIds, pruneNames, readPasskeyNames } from './passkey-names';
 import { pageTokens, revokeSubject } from './revoke';
@@ -32,6 +33,8 @@ export interface MetadataAdmin {
   avatar?: Avatar;
   /** The credential fingerprint the last grant revoke covered (see grant-reconcile.ts). */
   grants_revoked?: { fp: string; at: string };
+  /** Per-app API keys keyed by the sha256 hex of the key (see api-keys.ts). */
+  api_keys?: Record<string, ApiKeyEntry>;
 }
 
 export interface CreateIdentityInput {
@@ -122,6 +125,7 @@ export async function updateIdentity(id: string, input: UpdateIdentityInput): Pr
     ...(held?.passkeyNames && Object.keys(held.passkeyNames).length ? { passkeyNames: held.passkeyNames } : {}),
     avatar: readAvatar(held),
     grants_revoked: readGrantsMarker(held),
+    ...(Object.keys(readApiKeys(held)).length ? { api_keys: readApiKeys(held) } : {}),
   });
   const updateIdentityBody: UpdateIdentityBody = {
     schema_id: current.schema_id,
@@ -310,4 +314,13 @@ export async function markEmailVerified(id: string, displayed: string): Promise<
 /** Sets the picture, or removes it with null. */
 export async function patchAvatar(id: string, avatar: Avatar | null): Promise<void> {
   await patchMetadataKey(id, ['avatar'], avatar === null ? null : validateMetadataAdmin({ avatar }).avatar!);
+}
+
+/** Stores one API key by its hash, or removes it with null; both are validated first. */
+export async function patchApiKey(id: string, hash: string, entry: ApiKeyEntry | null): Promise<void> {
+  if (entry === null) {
+    if (!API_KEY_HASH_RE.test(hash)) throw new Error('api key hash must be 64 hex characters');
+    return patchMetadataKey(id, ['api_keys', hash], null);
+  }
+  await patchMetadataKey(id, ['api_keys', hash], validateMetadataAdmin({ api_keys: { [hash]: entry } }).api_keys![hash]);
 }
