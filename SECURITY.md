@@ -172,7 +172,12 @@ Each names its enforcer and the test that fails if it stops working.
   reaches in-app admin. Refresh chains obey the same cap: a Hydra token hook refuses a refresh once the subject has no
   active Kratos session, and fails closed, so no token exchange succeeds while the portal is down. A refusal revokes nothing: it suspends
   the chain until the subject signs in again. A single-session revoke suspends it only when it was the subject's last session; a suspected theft takes the subject-wide revoke.
-- **A key list is only as fresh as the resource server's last 200.** `GET /admin/api-keys` revokes by omission, so a
+- **The key list is public-listener exposure of the same class as Hydra's `/oauth2/token`.** `GET /api-keys` is reachable
+  wherever the portal is, authenticated by `client_secret_basic` with the app's client secret, exactly as the token
+  endpoint authenticates a confidential client. A guessed secret yields only that app's hashed keys and owner ids, so
+  keep client secrets high-entropy (the generated ones are). A resource server that trusts JWT access tokens must pin
+  `client_id`, because every client's JWT shares one signing key.
+- **A key list is only as fresh as the resource server's last 200.** `GET /api-keys` revokes by omission, so a
   puller that keeps its last list on a 401 or 503 keeps the keys of a revoked, deactivated or de-grouped member alive
   through a portal or Kratos outage. A manifest dropped by lint answers its secret holder `200 []` (the keys stop), but
   a Kratos outage answers 503 and freezes the list. The puller chooses how long to hold a last-known list

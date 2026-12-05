@@ -433,7 +433,7 @@ async function handleReadyz(res: ServerResponse): Promise<void> {
 }
 
 /**
- * GET /admin/api-keys: a resource server's read of one app's key hashes. HTTP Basic, the client_id and its client secret;
+ * GET /api-keys, on the public listener: a resource server's read of one app's key hashes. HTTP Basic, the client_id and its client secret;
  * an unknown client and a wrong secret answer the same 401. A client with api_keys off that presents the right secret
  * gets `200 []`, so a puller that keeps its last config on anything but a 200 still drops the keys when the flag is turned
  * off; so does the secret holder of a manifest dropped by lint. Any failure to list is a 503, never a short list. A 200 is every key of every identity that could be read: an
@@ -441,14 +441,27 @@ async function handleReadyz(res: ServerResponse): Promise<void> {
  */
 export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, client: AdminClient = ADMIN_CLIENT): Promise<void> {
   const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+  if (req.method !== 'GET') {
+    res.writeHead(405, { ...headers, Allow: 'GET' });
+    res.end(JSON.stringify({ error: 'method not allowed' }));
+    return;
+  }
   const basic = parseBasic(req.headers?.authorization);
   const manifest = basic && CLIENT_ID_RE.test(basic.user) ? servingManifest(basic.user) : undefined;
   let expected = manifest ? clientSecretFrom(clientSecretEnv(), manifest) : undefined;
   // A manifest dropped by lint serves nothing, so its secret holder gets `200 []` and a puller drops its keys: a
   // revocation must not wait on the manifest being fixed. Without a parsed client_id there is nobody to answer.
-  const droppedId = !manifest && basic && CLIENT_ID_RE.test(basic.user)
-    ? droppedManifests().find((d) => d.clientId === basic.user)?.clientId
-    : undefined;
+  let droppedId: string | undefined;
+  try {
+    droppedId = !manifest && basic && CLIENT_ID_RE.test(basic.user)
+      ? droppedManifests().find((d) => d.clientId === basic.user)?.clientId
+      : undefined;
+  } catch (err) {
+    console.error('[portal/api-keys] manifest listing failed:', (err as Error)?.message ?? err);
+    res.writeHead(503, headers);
+    res.end(JSON.stringify({ error: 'unavailable' }));
+    return;
+  }
   if (droppedId) expected = clientSecretEnv()[secretEnvVar(droppedId)] || undefined;
   // An unknown client is compared against a throwaway secret, so its answer costs what a wrong secret's does.
   const matched = secretMatches(basic?.pass ?? '', expected ?? randomBytes(16).toString('hex')) && expected !== undefined;
@@ -483,7 +496,6 @@ export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, c
 export const ADMIN_GET: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   ['/healthz', (_req, res) => sendJson(res, 200, { status: 'ok' })],
   ['/readyz', (_req, res) => handleReadyz(res)],
-  ['/admin/api-keys', handleApiKeys],
 ]);
 export const ADMIN_POST: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   ['/admin/recovery-gate', handleRecoveryGate],
@@ -533,6 +545,16 @@ export async function createPublicServer() {
   process.env.ASTRO_NODE_AUTOSTART = 'disabled';
   const { handler: ssrHandler } = await import('./entry.mjs');
   return http.createServer((req, res) => {
+    if (pathOf(req.url) === '/api-keys') {
+      handleApiKeys(req, res).catch((err: unknown) => {
+        upstream('api-keys', err);
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain' });
+          res.end('internal server error');
+        }
+      });
+      return;
+    }
     ssrHandler(req, res, (err: unknown) => {
       // Unmatched route or error: emit a plain 404/500 rather than hang.
       if (err) {

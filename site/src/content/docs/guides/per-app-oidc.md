@@ -51,7 +51,7 @@ people who can see the tile), into `apps/` under `/etc/othala` and SIGHUP the po
 
 ### Reading the keys
 
-Only the sha256 of a key is stored. The app's resource server reads the hashes from the admin listener, `GET /admin/api-keys`, with HTTP Basic: the client_id as the username and the client secret as the password. It answers 401 for an unknown client or a wrong secret, `200 []` for the secret holder of a client whose `api_keys` is off or whose manifest the lint dropped, 503 when Kratos cannot be read (never a partial list), and otherwise a JSON array sorted by owner then hash:
+Only the sha256 of a key is stored. The app's resource server reads the hashes from the public origin, `GET /api-keys`, with HTTP Basic: the client_id as the username and the client secret as the password. It answers 401 for an unknown client or a wrong secret, `200 []` for the secret holder of a client whose `api_keys` is off or whose manifest the lint dropped, 503 when Kratos cannot be read (never a partial list), and otherwise a JSON array sorted by owner then hash:
 
 ```json
 [{ "hash": "sha256:<64 hex>", "owner": "<identity id>", "groups": ["<bound group>"] }]

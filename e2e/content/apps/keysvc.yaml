@@ -1,5 +1,5 @@
 # Keysvc: the per-app API key fixture (zzf-api-keys.spec.ts; site manifest reference). A member of a bound group mints keys
-# at /account/keys/keysvc, and a resource server reads their hashes from GET /admin/api-keys with this client's own secret.
+# at /account/keys/keysvc, and a resource server reads their hashes from GET /api-keys with this client's own secret.
 presentation:
   name: Keysvc
   description: A resource server that accepts static API keys.

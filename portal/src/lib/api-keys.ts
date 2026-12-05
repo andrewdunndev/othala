@@ -1,6 +1,6 @@
 // Per-app API keys. A member of an app's access groups mints a static bearer for a manifest with `consent.api_keys`;
 // only the sha256 of the key is stored, in metadata_admin.api_keys. A resource server reads the hashes with their owner's
-// bound groups from GET /admin/api-keys (server/listen.ts) and authorises a presented key by hashing it. The key never
+// bound groups from GET /api-keys (server/listen.ts) and authorises a presented key by hashing it. The key never
 // reaches Kratos, a log, a cookie or a redirect; the page shows it once, in the response to the create.
 
 import { createHash, randomBytes } from 'node:crypto';

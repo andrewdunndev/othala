@@ -136,7 +136,7 @@ Fixed by the image:
 | `hydra` | 4444 | Hydra public | edge |
 | `hydra` | 4445 | Hydra admin, on `HYDRA_ADMIN_BIND_HOST` | portal |
 | `othala` | 8080 | portal public | edge |
-| `othala` | 4431 | portal admin: health, the Kratos webhooks, Hydra's token hook and `GET /admin/api-keys`, on `PORTAL_ADMIN_BIND_HOST` | Kratos, Hydra, a resource server |
+| `othala` | 4431 | portal admin: health, the Kratos webhooks and Hydra's token hook, on `PORTAL_ADMIN_BIND_HOST` | Kratos, Hydra |
 | `postgres` | 5432 | the `kratos` and `hydra` databases | Kratos, Hydra |
 
 The Kratos and Hydra admin APIs take no bearer: bind each to its address on a network the edge never joins,
@@ -144,12 +144,10 @@ resolve its alias to that address for its callers (`extra_hosts` in the example)
 ([`ARCHITECTURE.md` § Trust boundary](ARCHITECTURE.md#trust-boundary)).
 `internal: true` on that network is the boundary, rootful or rootless; podman needs 5.8 or later.
 
-A resource server that reads `GET /admin/api-keys` (HTTP Basic, its own client secret) reaches 4431 on that same
-`internal` network, which also carries the unauthenticated Kratos and Hydra admin APIs, so it must never join
-`internal` itself: a container there holds total compromise. Reach 4431 from outside it through a path you control,
-such as a published port bound to an address only that app's host can route to, or a proxy that forwards that one path.
-The endpoint is Basic-authenticated, but the port also serves the webhooks and the token hook, so expose nothing else
-on it.
+A resource server or gateway reads an app's keys at `GET https://<othala host>/api-keys` (HTTP Basic, the app's own
+client secret), served by the public listener through the same Caddy route as everything else. It never joins
+`internal`, which also carries the unauthenticated Kratos and Hydra admin APIs. The site edge may require mTLS on
+that path in front of Caddy; nothing about it needs the admin port.
 
 Browser clients on another origin are unsupported: Hydra's CORS allowlist is `OTHALA_PUBLIC_URL` only.
 

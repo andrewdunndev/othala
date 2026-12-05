@@ -1,5 +1,5 @@
-// ZZF — a member mints a per-app API key, sees it once, and a resource server reads its hash from GET /admin/api-keys
-// with the app's own client secret. The key follows its owner's groups, survives an admin save of the person page, and ends at revoke.
+// ZZF — a member mints a per-app API key, sees it once, and a resource server reads its hash from GET /api-keys
+// on the public origin, through Caddy, with the app's own client secret. The key follows its owner's groups, survives an admin save of the person page, and ends at revoke.
 
 import { createHash } from 'node:crypto';
 import { test, expect, adminAal2Context, KRATOS_ADMIN_URL } from '../fixtures';
@@ -9,9 +9,9 @@ import { adminPoster } from '../actions/admin-post';
 import { loginViaJsonApi } from '../actions/login';
 import { requireEnv } from '../actions/oidc';
 
-const adminUrl = () => process.env.OTHALA_ADMIN_URL ?? 'http://othala:4431';
+const publicUrl = () => requireEnv('BASE');
 const basic = (secret: string) => `Basic ${Buffer.from(`keysvc:${secret}`).toString('base64')}`;
-const readKeys = (secret: string = requireEnv('KEYSVC_CLIENT_SECRET')) => fetch(`${adminUrl()}/admin/api-keys`, { headers: { Authorization: basic(secret) } });
+const readKeys = (secret: string = requireEnv('KEYSVC_CLIENT_SECRET')) => fetch(`${publicUrl()}/api-keys`, { headers: { Authorization: basic(secret) } });
 type Row = { hash: string; owner: string; groups: string[] };
 const rowsFor = async (owner: string) => ((await (await readKeys()).json()) as Row[]).filter((r) => r.owner === owner);
 
@@ -56,14 +56,16 @@ test('ZZF — create, shown once, listed with the owner groups, kept by an admin
     const rows = ((await ok.json()) as Row[]).filter((r) => r.owner === member.id);
     expect(rows, 'ZZF2: the key is listed with its owner bound groups only').toEqual([{ hash, owner: member.id, groups: ['keys-access'] }]);
     expect((await readKeys('not-the-secret')).status, 'ZZF2: a wrong secret is a 401').toBe(401);
+    const post = await fetch(`${publicUrl()}/api-keys`, { method: 'POST', headers: { Authorization: basic(requireEnv('KEYSVC_CLIENT_SECRET')) } });
+    expect(post.status, 'ZZF2: a non-GET is a 405').toBe(405);
 
     // 3. A cross-origin form POST is refused before any write.
     const evil = await memberCtx.request.post(keysUrl, { form: { action: 'key-create', name: 'evil', csrf_token: 'x' }, headers: { Origin: 'https://evil.test' } });
     expect(evil.status(), 'ZZF3: cross-origin POST refused').toBe(403);
 
     // 4. An admin save of the person page keeps the key.
-    const post = adminPoster(adminCtx, await adminCtx.newPage(), baseURL!, 'ZZF4');
-    await post(member.id, member.id, 'save-access', { 'level:keysvc': 'member' });
+    const postAdmin = adminPoster(adminCtx, await adminCtx.newPage(), baseURL!, 'ZZF4');
+    await postAdmin(member.id, member.id, 'save-access', { 'level:keysvc': 'member' });
     const stored = (await readIdentity(KRATOS_ADMIN_URL, member.id)).metadata_admin?.api_keys ?? {};
     expect(Object.keys(stored), 'ZZF4: the admin save kept the key').toEqual([hash.slice('sha256:'.length)]);
     expect(await rowsFor(member.id), 'ZZF4: and the gateway still lists it').toHaveLength(1);

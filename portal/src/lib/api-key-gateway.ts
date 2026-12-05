@@ -1,4 +1,4 @@
-// The read side of API keys: what GET /admin/api-keys returns to a resource server, and the Basic auth that guards it.
+// The read side of API keys: what GET /api-keys returns to a resource server, and the Basic auth that guards it.
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Identity } from './types';

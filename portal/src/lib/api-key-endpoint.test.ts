@@ -1,4 +1,4 @@
-// Invariant: GET /admin/api-keys answers 401 alike for an unknown client and a wrong secret; an api_keys-off client with the right secret gets `200 []`;
+// Invariant: GET /api-keys (public listener) answers 401 alike for an unknown client and a wrong secret; an api_keys-off client with the right secret gets `200 []`;
 // 503 for any listing failure, on any Kratos page; and a 200 holds every key that could be read, past one Kratos page, with no-store and no cookie.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -35,8 +35,8 @@ const MANIFESTS: Record<string, unknown> = {
 const owned = (n: number) =>
   identity({ id: `owner-${String(n).padStart(4, '0')}`, metadataAdmin: { groups: ['keys-access'], api_keys: { [hashApiKey(`oth_${n}`)]: { client_id: 'keysvc', name: 'k', created_at: '2026-12-01T10:00:00Z' } } } as never });
 
-function call(auth: string | undefined, client: { listIdentities: () => Promise<unknown[]> }) {
-  const req = Object.assign(Readable.from([]), { method: 'GET', url: '/admin/api-keys', headers: auth === undefined ? {} : { authorization: auth } });
+function call(auth: string | undefined, client: { listIdentities: () => Promise<unknown[]> }, method = 'GET') {
+  const req = Object.assign(Readable.from([]), { method, url: '/api-keys', headers: auth === undefined ? {} : { authorization: auth } });
   const out = { code: 0, headers: {} as Record<string, string>, body: '' };
   const res = {
     writeHead(code: number, headers: Record<string, string>) { out.code = code; out.headers = headers; return this; },
@@ -56,7 +56,7 @@ afterEach(() => {
   delete process.env.PLAIN_CLIENT_SECRET;
 });
 
-describe('GET /admin/api-keys', () => {
+describe('GET /api-keys', () => {
   const one = { listIdentities: async () => [owned(1)] };
 
   it('answers 401 identically for no auth, an unknown client, a wrong secret and an empty one', async () => {
@@ -89,6 +89,14 @@ describe('GET /admin/api-keys', () => {
       expect((await call(basic('unparsed', 's3cret-value'), one)).code).toBe(401);
     } finally {
       delete process.env.LINTDROP_CLIENT_SECRET;
+    }
+  });
+
+  it('answers 405 to any method but GET, before reading credentials', async () => {
+    for (const m of ['POST', 'PUT', 'DELETE', 'HEAD']) {
+      const r = await call(basic('keysvc', 's3cret-value'), one, m);
+      expect(r.code).toBe(405);
+      expect(r.headers.Allow).toBe('GET');
     }
   });
 
