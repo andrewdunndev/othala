@@ -1,6 +1,6 @@
 // Dual listener. PUBLIC (8080 on 0.0.0.0): the lazily imported Astro SSR handler (OAuth2 providers, /auth/*, /admin/*).
 // ADMIN (4431 on PORTAL_ADMIN_BIND_HOST, default 127.0.0.1 outside production): its own mux for /healthz, /readyz, the seven Kratos webhooks
-// (recovery-gate, login-code-gate, profile-gate, second-factor-gate, profile-sessions, passkey-prune, revoke-grants), Hydra's token-hook and the api-keys read; never delegates to Astro. Also runs the grant sweep timer.
+// (recovery-gate, login-code-gate, profile-gate, second-factor-gate, profile-sessions, passkey-prune, revoke-grants), and Hydra's token-hook; never delegates to Astro. Also runs the grant sweep timer.
 // RECOVERY_GATE_SECRET guards the webhooks: constant-time compare, fail-closed when unset.
 // Bundled by build:listener from boot.ts; run with `node ./dist/server/listen.mjs` after `npm run build`.
 // boot.ts checks the env before importing this module, which loads lib/config.ts and throws on the first missing var.
@@ -549,7 +549,7 @@ export async function createPublicServer() {
       handleApiKeys(req, res).catch((err: unknown) => {
         upstream('api-keys', err);
         if (!res.headersSent) {
-          res.writeHead(500, { 'Content-Type': 'text/plain' });
+          res.writeHead(500, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
           res.end('internal server error');
         }
       });
