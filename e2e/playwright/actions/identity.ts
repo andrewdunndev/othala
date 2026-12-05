@@ -1,11 +1,9 @@
 /**
- * Kratos identity seed helpers (admin API). Admin-API plaintext passwords are ignored,
- * so identities carry a fixed bcrypt hash of TEST_PASSWORD (cost 10, generated offline).
+ * Kratos identity seed helpers (admin API). The admin API hashes a plaintext
+ * `credentials.password.config.password` on create, so identities are seeded with TEST_PASSWORD.
  */
 
 export const TEST_PASSWORD = 'othala-testpass-2026';
-export const TEST_PASSWORD_BCRYPT =
-  '$2b$10$6cMlVk/QqGweMGJ/gEDgQuu0B9o.sYwvVLDG6YBcXIDq9Z5yCBXPG';
 
 export interface SeedOptions {
   email: string;
