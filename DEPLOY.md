@@ -151,7 +151,10 @@ that path in front of Caddy; nothing about it needs the admin port.
 
 Browser clients on another origin are unsupported: Hydra's CORS allowlist is `OTHALA_PUBLIC_URL` only.
 
-Both edge rate-limit zones key on `{client_ip}`: behind a load balancer, set `trusted_proxies_strict` beside
+`/api-keys` is limited per client address to 60 requests a minute, against a gateway that pulls once a minute; set
+`OTHALA_API_KEYS_RATE_LIMIT` in the Caddy container's environment (the example compose passes none) to lower it.
+
+The edge rate-limit zones key on `{client_ip}`: behind a load balancer, set `trusted_proxies_strict` beside
 `trusted_proxies`, or a client picks its own address.
 
 ## Images

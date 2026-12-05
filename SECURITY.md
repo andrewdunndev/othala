@@ -175,7 +175,8 @@ Each names its enforcer and the test that fails if it stops working.
 - **The key list is public-listener exposure of the same class as Hydra's `/oauth2/token`.** `GET /api-keys` is reachable
   wherever the portal is, authenticated by `client_secret_basic` with the app's client secret, exactly as the token
   endpoint authenticates a confidential client. A guessed secret yields only that app's hashed keys and owner ids, so
-  keep client secrets high-entropy (the generated ones are). A resource server that trusts JWT access tokens must pin
+  keep client secrets high-entropy (the generated ones are). Caddy limits the path per client address, 60 a minute by
+  default (`OTHALA_API_KEYS_RATE_LIMIT`), which bounds guessing. A resource server that trusts JWT access tokens must pin
   `client_id`, because every client's JWT shares one signing key.
 - **A key list is only as fresh as the resource server's last 200.** `GET /api-keys` revokes by omission, so a
   puller that keeps its last list on a 401 or 503 keeps the keys of a revoked, deactivated or de-grouped member alive

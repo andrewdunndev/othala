@@ -45,6 +45,16 @@
 			}
 		}
 
+		# The gateway pulls the key list once a minute, so the default leaves 60x headroom; lower it with OTHALA_API_KEYS_RATE_LIMIT in Caddy's environment.
+		@api_keys path /api-keys
+		rate_limit @api_keys {
+			zone othala_api_keys {
+				key    {client_ip}
+				events {$OTHALA_API_KEYS_RATE_LIMIT:60}
+				window 1m
+			}
+		}
+
 		# Kratos browser endpoints, limited per client against email-bombing through repeated code requests.
 		@kratos path /.well-known/ory/* /self-service/* /sessions/* /schemas/*
 		rate_limit @kratos {

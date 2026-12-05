@@ -1,5 +1,5 @@
 // Invariant: the render writes caddy/othala.caddy with the literal public URL and every Caddy placeholder intact. It
-// defines exactly othala-routes, othala-forward-auth and othala-oidc-app, each one route block, with the two rate-limit
+// defines exactly othala-routes, othala-forward-auth and othala-oidc-app, each one route block, with the three rate-limit
 // zones and no site address, TLS or server option. Forward-auth strips client identity headers before the auth call,
 // redirects only a 401 and answers 403 and 503 in place. A missing or malformed OTHALA_PUBLIC_URL fails by name.
 
@@ -111,21 +111,21 @@ test('three snippets, each one route block, and nothing a site Caddyfile owns', 
 
 test('othala-routes carries the two zones ahead of the upstreams, which all see the verified client address', () => {
   const zones = walk(out).filter((b) => b.head.startsWith('zone ')).map((b) => b.head);
-  assert.deepEqual(zones, ['zone othala_device', 'zone othala_selfservice']);
+  assert.deepEqual(zones, ['zone othala_device', 'zone othala_api_keys', 'zone othala_selfservice']);
   assert.deepEqual(walk(routeOf('othala-routes')).filter((b) => b.head.startsWith('zone ')).map((b) => b.head), zones);
   const body = routeOf('othala-routes').body;
   const firstHandle = body.findIndex((x) => typeof x !== 'string' && x.head.startsWith('handle'));
   const limits = body.flatMap((x, i) => (typeof x !== 'string' && x.head.startsWith('rate_limit') ? [i] : []));
-  assert.deepEqual(limits.length, 2);
+  assert.deepEqual(limits.length, 3);
   assert.ok(limits.every((i) => i < firstHandle), 'a rate_limit runs after a handle');
   const proxies = walk(routeOf('othala-routes')).filter((b) => b.head.startsWith('reverse_proxy '));
   assert.deepEqual([...new Set(proxies.map((b) => b.head))].sort(), ['reverse_proxy hydra:4444', 'reverse_proxy kratos:4433', 'reverse_proxy othala:8080']);
   for (const p of proxies) assert.ok(p.body.includes('header_up X-Forwarded-For {client_ip}'), p.head);
 });
 
-test('both rate-limit zones key on the verified client address, never a client-supplied header', () => {
+test('every rate-limit zone keys on the verified client address, never a client-supplied header', () => {
   const zones = walk(routeOf('othala-routes')).filter((b) => b.head.startsWith('zone '));
-  assert.equal(zones.length, 2);
+  assert.equal(zones.length, 3);
   for (const z of zones) assert.deepEqual(z.body.filter((l) => /^key\s/.test(l)).map((l) => l.replace(/\s+/g, ' ')), ['key {client_ip}'], z.head);
 });
 
@@ -202,4 +202,15 @@ test('the device rate-limit matcher covers /device/verify with and without a tra
   const entry = walk(out).flatMap(linesOf).find((l) => l.startsWith('@device_entry path '));
   const paths = entry.split(/\s+/).slice(2);
   assert.ok(paths.includes('/device/verify') && paths.includes('/device/verify/*'), entry);
+});
+
+test('the /api-keys zone is an exact-path matcher whose events is a Caddy env placeholder defaulting to 60 per minute', () => {
+  const routes = routeOf('othala-routes');
+  assert.ok(routes.body.includes('@api_keys path /api-keys'), 'matcher missing or not exact');
+  const zone = walk(routes).find((b) => b.head === 'zone othala_api_keys');
+  const events = zone.body.find((l) => /^events\s/.test(l)).replace(/\s+/g, ' ');
+  assert.equal(events, 'events {$OTHALA_API_KEYS_RATE_LIMIT:60}');
+  const m = /^events \{\$([A-Z_]+):(\d+)\}$/.exec(events);
+  assert.ok(m && Number(m[2]) > 0, 'default does not parse as {$NAME:integer}');
+  assert.deepEqual(zone.body.filter((l) => /^window\s/.test(l)), ['window 1m']);
 });
