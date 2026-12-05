@@ -72,8 +72,10 @@ compose_up() {
     timeout 300 docker compose up -d "$@" && return 0
     rc=$?
     [[ $rc -ne 124 ]] || return "$rc"
-    echo "  compose up exited $rc; retrying once"
-    timeout 300 docker compose up -d "$@"
+    echo "  compose up exited $rc; retrying once, without --force-recreate (the first pass already recreated)"
+    local args=() a
+    for a in "$@"; do [[ "$a" == --force-recreate ]] || args+=("$a"); done
+    timeout 300 docker compose up -d "${args[@]}"
 }
 
 # up_and_wait: bring the stack up and wait until the substrate and the edge answer; exits 1 with diagnostics.

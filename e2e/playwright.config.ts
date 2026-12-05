@@ -29,6 +29,7 @@ export default defineConfig({
   testDir: './playwright/tests',
   outputDir: '/out/test-results',   // sibling of the html-report dir below (Playwright forbids nesting)
   timeout: 60_000,
+  globalTimeout: 780_000,   // under validate.sh's 900 s kill: a stall ends as a Playwright failure with a report, not a SIGKILL
   forbidOnly: true,
   retries: 1,          // upstream uses 2 in CI; 1 absorbs first-attempt flakiness from a freshly-started compose stack
   failOnFlakyTests: !!process.env.CI,   // the retry absorbs a flake locally; in CI it is a failure, so a flaky spec is seen
@@ -40,6 +41,8 @@ export default defineConfig({
     // Browser context carries cookies across navigations automatically.
     // The JSON-API login action (actions/login.ts) returns the session via
     // Set-Cookie; we use a storageState pattern per identity in the fixtures.
+    actionTimeout: 15_000,
+    navigationTimeout: 15_000,
     screenshot: 'only-on-failure',
     video: 'off',
     trace: 'off',
@@ -53,7 +56,7 @@ export default defineConfig({
         // The full Chromium binary: the default headless-shell ignores the SPKI flag below.
         channel: 'chromium',
         launchOptions: {
-          args: ['--ignore-certificate-errors-spki-list=' + spki],
+          args: ['--disable-dev-shm-usage', '--ignore-certificate-errors-spki-list=' + spki],
         },
       },
     },

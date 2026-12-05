@@ -54,7 +54,7 @@ counts() {
 # A dump pg_restore cannot list, or one with no entries, must not outlive the data it stands for.
 validate() {
     for db in kratos hydra; do
-        n=$(pg pg_restore --list < "$dir/$db.dump" | clean | grep -vc '^;')
+        n=$(pg pg_restore --list < "$dir/$db.dump" | clean | grep -vc '^;' || true)
         [[ "$n" -gt 0 ]] || { echo "$dir/$db.dump lists no entries" >&2; exit 1; }
     done
 }
