@@ -28,8 +28,6 @@ Operator actions, in order. Back up first (`just backup <dir>`, step 3 of DEPLOY
 - Per-client JWT access tokens with a groups claim. `oidc.access_token_strategy: jwt` makes a client's access tokens signed JWTs carrying `groups` (the bound groups its ID token gets, under `ext`), recomputed at refresh by the token hook; `oidc.access_token_lifespan` sets the client's access-token lifespan through Hydra's per-client lifespans API; `consent.client_groups` gives a `client_credentials` client its groups. Opaque remains the default and a client that does not opt in is unaffected. Lint: a jwt client sets `oidc.access_token_lifespan` (a JWT cannot be revoked) and lists `groups` in `oidc.scope`; `oidc.access_token_strategy` is `jwt` or `opaque`; the lifespan is a non-zero duration; `consent.client_groups` needs jwt and the `client_credentials` grant. Switching a client to or from jwt, or changing its `client_groups`, ends that client's existing sign-ins and refresh tokens at the next reconcile. A lint failure drops the manifest until it is fixed.
 - Any secret variable (a name ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an empty path or an unreadable or empty file; one trailing newline is stripped.
 
-- `rust/` and `primitives/`: a workspace of unpublished identity-primitive crates (`jose`, `webauthn-rp`, `factor`, `oidc-provider`'s first slice and their test kit) and their design contract. It is not part of the image and no deployment runs it; `primitives/ARCHITECTURE.md` states what is built and what is design.
-
 ### Changed
 
 - `just backup <dir> [compose]` takes an optional `COMPOSE_FILE`-style colon-separated list of compose files and is now implemented by `deploy/example/pg-major-upgrade.sh`, which also validates the dumps it writes and fails when `pg_dump` fails (the dump runs under `pipefail` inside the container, so an unreachable database leaves no empty dump and no zero exit); `just restore <dir>` is new and restores both dumps into the running Postgres. The script works under podman-compose and docker compose.
@@ -38,6 +36,10 @@ Operator actions, in order. Back up first (`just backup <dir>`, step 3 of DEPLOY
 ### Fixed
 
 - The example network gives dynamic addresses only from `ip_range: 10.200.11.128/25`, so a container without a pinned address (a migrate job) can no longer take the address pinned for Kratos, Hydra or the portal, which made a fresh `up` fail with "address already allocated". An existing deployment adds `ip_range` to its network's `ipam` config and recreates the network (`docker compose down`, volumes kept, then `up -d`).
+
+### Removed
+
+- The Rust workspace (`rust/`, `primitives/`) and its CI moved out of this repository; nothing in the shipped image used it.
 
 ## [0.20.2] - 2026-11-27
 
