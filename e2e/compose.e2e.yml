@@ -95,6 +95,8 @@ services:
     image: ${AUTH_REGISTRY}/e2e-tester:${AUTH_VERSION}
     container_name: lab-playwright
     profiles: ["browser"]
+    shm_size: "1gb"
+    init: true
     env_file: [othala.env, secrets.env]
     networks:
       edge: {}

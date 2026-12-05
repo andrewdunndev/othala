@@ -8,15 +8,32 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+Operator actions, in order. Back up first (`just backup <dir>`, step 3 of DEPLOY.md, Upgrading): Ory migrations are forward-only.
+
+- Postgres 18 to 19. The example image moves to `postgres:19-alpine`, and a new major refuses the old data directory. Pin it in your `compose.yml` and run `just pg-major-upgrade <dir>` into an empty `<dir>` instead of the plain recreate; do not `up` anything between changing the pin and running it. `just pg-counts` prints every table's row count, to compare by hand before and after.
+- Recreate the example network. It gains `ip_range: 10.200.11.128/25` (see Fixed). Add `ip_range` to your network's `ipam` config, then `docker compose down` (volumes kept) and `up -d`.
+- Caddy. The example edge image moves from `cairn/caddy` v2.11.4-3 to v2.11.9-3; take the new pin from the example.
+- `<VAR>_FILE` is opt-in; nothing changes for a deployment that sets plain variables. If you use it, mount the file in every container that receives `secrets.env`, postgres included for `KRATOS_PG_PASS` and `HYDRA_PG_PASS`.
+- JWT access tokens are opt-in per manifest. A manifest that opts a client into them is linted harder (see Added); a manifest the lint drops serves nothing until fixed.
+
+### Security
+
+- A resource server that accepts JWT access tokens must pin the token's `client_id` as well as the signature: every client's JWT shares one issuer key, and `consent.client_groups` may name groups other apps bind (see the per-app OIDC guide).
+- The admin edit form saves traits, groups and roles as one JSON Patch and leaves every other `metadata_admin` mark as stored, so a concurrent write to one of them (a grant revoke, a picture, a passkey name) is no longer undone by a save.
+
 ### Added
 
-- Per-app API keys. `consent.api_keys: true` lets a person who may enter an app mint static keys at `/account/keys/<client_id>`, shown once; only their sha256 is stored in `metadata_admin.api_keys`. A resource server reads the hashes, with each owner's bound groups, from `GET /admin/api-keys` on the admin listener (HTTP Basic with the app's client secret). Keys follow their owner's access: group removal or deactivation drops them from the next read. The admin edit form now carries `api_keys` across a save.
-- Per-client JWT access tokens with a groups claim. `oidc.access_token_strategy: jwt` makes a client's access tokens signed JWTs carrying `groups` (the bound groups its ID token gets, under `ext`), recomputed at refresh by the token hook; `oidc.access_token_lifespan` sets the client's access-token lifespan through Hydra's per-client lifespans API; `consent.client_groups` gives a `client_credentials` client its groups. Opaque remains the default and no existing client's grants are affected.
+- Per-client JWT access tokens with a groups claim. `oidc.access_token_strategy: jwt` makes a client's access tokens signed JWTs carrying `groups` (the bound groups its ID token gets, under `ext`), recomputed at refresh by the token hook; `oidc.access_token_lifespan` sets the client's access-token lifespan through Hydra's per-client lifespans API; `consent.client_groups` gives a `client_credentials` client its groups. Opaque remains the default and a client that does not opt in is unaffected. Lint: a jwt client sets `oidc.access_token_lifespan` (a JWT cannot be revoked) and lists `groups` in `oidc.scope`; `oidc.access_token_strategy` is `jwt` or `opaque`; the lifespan is a non-zero duration; `consent.client_groups` needs jwt and the `client_credentials` grant. Switching a client to or from jwt, or changing its `client_groups`, ends that client's existing sign-ins and refresh tokens at the next reconcile. A lint failure drops the manifest until it is fixed.
 - Any secret variable (a name ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`, including `<SLUG>_CLIENT_SECRET`) can be given as `<VAR>_FILE`, the path of a mounted file. Setting both fails at startup, as does an empty path or an unreadable or empty file; one trailing newline is stripped.
+
+- `rust/` and `primitives/`: a workspace of unpublished identity-primitive crates (`jose`, `webauthn-rp`, `factor`, `oidc-provider`'s first slice and their test kit) and their design contract. It is not part of the image and no deployment runs it; `primitives/ARCHITECTURE.md` states what is built and what is design.
 
 ### Changed
 
-- The example deployment's database image moves from Postgres 18 to 19. A new Postgres major refuses to start on the old one's data directory, so an existing deployment upgrades with `just pg-major-upgrade <dir>` after pinning the new image (see DEPLOY.md, Upgrading): it dumps both databases, sets the old data directory aside as `docker.pre-upgrade` (kept for rollback), restores into the new major and checks every table's row count. The script is `deploy/example/pg-major-upgrade.sh`, usable without `just`. The upgrade job in CI proves this path whenever the previous release is on an older Postgres major.
+- `just backup <dir> [compose]` takes an optional `COMPOSE_FILE`-style colon-separated list of compose files and is now implemented by `deploy/example/pg-major-upgrade.sh`, which also validates the dumps it writes and fails when `pg_dump` fails (the dump runs under `pipefail` inside the container, so an unreachable database leaves no empty dump and no zero exit); `just restore <dir>` is new and restores both dumps into the running Postgres. The script works under podman-compose and docker compose.
+- The example deployment's database image moves from Postgres 18 to 19. A new Postgres major refuses to start on the old one's data directory, so an existing deployment upgrades with `just pg-major-upgrade <dir>` after pinning the new image (see DEPLOY.md, Upgrading): it dumps both databases, sets the old data directory aside as `docker.pre-upgrade` (kept for rollback), restores into the new major and checks every table's row count. The script is `deploy/example/pg-major-upgrade.sh`, usable without `just`; it ends with a plain `up -d` retried once, because podman restarts a one-shot dependency (a migrate job) while compose starts it and one start fails with "internal libpod error", and when the old Postgres is not running it says so and how to recover. The upgrade job in CI proves this path whenever the previous release is on an older Postgres major.
 
 ### Fixed
 

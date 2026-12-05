@@ -9,7 +9,6 @@ import type {
 } from '@ory/client-fetch';
 import type { Identity } from './types';
 import { validateMetadataAdmin } from './metadata-admin';
-import { API_KEY_HASH_RE, type ApiKeyEntry } from './api-keys';
 import type { Avatar } from './avatar';
 import { passkeyCredentialIds, pruneNames, readPasskeyNames } from './passkey-names';
 import { pageTokens, revokeSubject } from './revoke';
@@ -33,8 +32,6 @@ export interface MetadataAdmin {
   avatar?: Avatar;
   /** The credential fingerprint the last grant revoke covered (see grant-reconcile.ts). */
   grants_revoked?: { fp: string; at: string };
-  /** Per-app API keys keyed by the sha256 hex of the key (see api-keys.ts). */
-  api_keys?: Record<string, ApiKeyEntry>;
 }
 
 export interface CreateIdentityInput {
@@ -112,8 +109,8 @@ export async function createIdentity(input: CreateIdentityInput): Promise<Identi
 
 /**
  * The edit form's save: one JSON Patch that touches only traits, groups and roles. It never rewrites the marks no form
- * edits (admin, prerequisites, passkeyNames, avatar, grants_revoked, api_keys), so a concurrent targeted write to one of
- * them is not undone and a key just minted or revoked is not lost.
+ * edits (admin, prerequisites, passkeyNames, avatar, grants_revoked), so a concurrent targeted write to one of
+ * them is not undone.
  */
 export async function updateIdentity(id: string, input: UpdateIdentityInput): Promise<Identity> {
   const validated = validateMetadataAdmin(input.metadataAdmin);
@@ -317,13 +314,4 @@ export async function markEmailVerified(id: string, displayed: string): Promise<
 /** Sets the picture, or removes it with null. */
 export async function patchAvatar(id: string, avatar: Avatar | null): Promise<void> {
   await patchMetadataKey(id, ['avatar'], avatar === null ? null : validateMetadataAdmin({ avatar }).avatar!);
-}
-
-/** Stores one API key by its hash, or removes it with null; both are validated first. */
-export async function patchApiKey(id: string, hash: string, entry: ApiKeyEntry | null): Promise<void> {
-  if (entry === null) {
-    if (!API_KEY_HASH_RE.test(hash)) throw new Error('api key hash must be 64 hex characters');
-    return patchMetadataKey(id, ['api_keys', hash], null);
-  }
-  await patchMetadataKey(id, ['api_keys', hash], validateMetadataAdmin({ api_keys: { [hash]: entry } }).api_keys![hash]);
 }

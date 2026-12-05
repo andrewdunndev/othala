@@ -42,8 +42,6 @@ export type Identity = Omit<SdkIdentity, 'metadata_admin'> & {
     avatar?: Avatar;
     /** The credential fingerprint the last grant revoke covered (see grant-reconcile.ts). */
     grants_revoked?: { fp: string; at: string };
-    /** Per-app API keys keyed by the sha256 hex of the key (see api-keys.ts). */
-    api_keys?: Record<string, { client_id: string; name: string; created_at: string }>;
   } | null;
 };
 

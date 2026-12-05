@@ -24,7 +24,7 @@ const ENV = { ...VALUES, ...Object.fromEntries(SECRETS.map((n) => [n, `fake-${n.
 
 const CONTENT = mkdtempSync(join(tmpdir(), 'othala-content-'));
 mkdirSync(join(CONTENT, 'apps'));
-afterAll(() => rmSync(CONTENT, { recursive: true, force: true }));
+afterAll(() => rmSync(CONTENT, { recursive: true, force: true }), 60_000);
 
 const TEMPLATE = readFileSync(join(root, 'caddy/othala.caddy'), 'utf8');
 const renderedCaddy = (env = ENV, policy = root) => render(policy, CONTENT, env).find((f) => f.path === 'caddy/othala.caddy').content;
@@ -96,7 +96,7 @@ test('the snippets may name only OTHALA_PUBLIC_URL, so a $ before a Caddy placeh
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 test('three snippets, each one route block, and nothing a site Caddyfile owns', () => {
   assert.deepEqual(linesOf(out), []);

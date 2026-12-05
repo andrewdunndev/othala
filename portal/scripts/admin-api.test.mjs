@@ -218,7 +218,6 @@ test('updateIdentity patches traits, groups and roles only: no other mark is wri
     avatar: PIC,
     passkeyNames: { 'abcd01': 'Laptop' },
     prerequisites: ['tailscale'],
-    api_keys: { ['a'.repeat(64)]: { client_id: 'keysvc', name: 'laptop', created_at: '2026-12-01T10:00:00.000Z' } },
   });
   assert.deepEqual(ops, [
     { op: 'replace', path: '/traits', value: { username: 'robin' } },

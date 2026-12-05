@@ -27,10 +27,12 @@ An adopter who enables an upstream provider keeps `KRATOS_CIPHER_SECRET_PREVIOUS
    `docker compose up -d --force-recreate render kratos hydra othala caddy`. Confirm the render step exited 0
    (`docker compose ps -a render` shows `Exited (0)`): a refusal exits 1 and leaves the earlier render serving, so
    the new secrets are not in effect.
-3. For `HYDRA_SYSTEM_SECRET` only, delete the ID-token key set so Hydra re-creates it under the new secret:
-   `docker compose exec -T othala node -e "fetch('http://hydra:4445/admin/keys/hydra.openid.id-token',{method:'DELETE'}).then(r=>{console.log(r.status);process.exit(r.ok?0:1)})"`
-   Confirm `/.well-known/jwks.json` lists a key and an OIDC flow works end to end. ID tokens signed by the old keys
-   stop verifying, so apps re-fetch the JWKS.
+3. For `HYDRA_SYSTEM_SECRET` only, delete the ID-token and JWT access-token key sets so Hydra re-creates them under
+   the new secret:
+   `docker compose exec -T othala node -e "Promise.all(['hydra.openid.id-token','hydra.jwt.access-token'].map(s=>fetch('http://hydra:4445/admin/keys/'+s,{method:'DELETE'}).then(r=>{console.log(s,r.status);return r.ok||r.status===404}))).then(a=>process.exit(a.every(Boolean)?0:1))"`
+   A 404 means the set was never created (no client uses JWT access tokens). Confirm `/.well-known/jwks.json` lists a
+   key and an OIDC flow works end to end. Tokens signed by the old keys stop verifying, so apps and resource servers
+   re-fetch the JWKS.
 4. Check readiness, then your smoke suite. Members stay signed in.
 
    ```sh
@@ -47,7 +49,7 @@ Members bounced to login means a `_PREVIOUS` was dropped early or never set.
 
 ## Not covered
 
-- ID-token and back-channel-logout signing keys: add a key to the set through Hydra's `/admin/keys/{set}`. They do
-  not involve `HYDRA_SYSTEM_SECRET`, and the app holds no signing key.
+- Rotating a signing key without rotating the secret: add a key to the set through Hydra's `/admin/keys/{set}`.
+  Hydra stores every set encrypted under `HYDRA_SYSTEM_SECRET`; the app holds no signing key.
 - Postgres credentials: stop the stack, rotate the password and redeploy. It is independent of at-rest encryption.
 - `node dist/server/config.mjs gen-secrets` mints a fresh `_CURRENT` for each secret.

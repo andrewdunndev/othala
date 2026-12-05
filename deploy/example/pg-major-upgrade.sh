@@ -7,7 +7,7 @@
 # compose is a COMPOSE_FILE-style list (colon-separated), default deploy/example/compose.yml.
 #
 # upgrade: refuses to run over existing dumps or when the server already runs the target major; stops the writers; dumps
-# and validates both dumps; sets the old major's data dir aside as <major>/docker.pre-upgrade (never deleted: rollback);
+# and validates both dumps (backup validates its own); sets the old major's data dir aside as <major>/docker.pre-upgrade (never deleted: rollback);
 # starts the new major so postgres-init.sh recreates the roles and databases; restores; fails unless every row count
 # matches; starts the stack. <dir> keeps the dumps and counts.before / counts.after.
 #
@@ -30,11 +30,13 @@ pg() { docker compose exec -T postgres "$@"; }
 backup() {
     umask 077
     mkdir -p "$dir"
-    # Binary output cannot be cleaned in place, so it travels as base64.
+    # Binary output cannot be cleaned in place, so it travels as base64. The inner sh has its own pipeline, so it needs its
+    # own pipefail or pg_dump's failure is lost behind base64's exit status (busybox ash has pipefail).
     for db in kratos hydra; do
-        pg sh <<<"pg_dump --username postgres --format custom --dbname $db | base64" | clean | base64 -d > "$dir/$db.dump.partial"
+        pg sh <<<"set -o pipefail; pg_dump --username postgres --format custom --dbname $db | base64" | clean | base64 -d > "$dir/$db.dump.partial"
     done
     for db in kratos hydra; do mv "$dir/$db.dump.partial" "$dir/$db.dump"; done
+    validate
 }
 
 restore() {
@@ -52,7 +54,7 @@ counts() {
 # A dump pg_restore cannot list, or one with no entries, must not outlive the data it stands for.
 validate() {
     for db in kratos hydra; do
-        n=$(pg pg_restore --list < "$dir/$db.dump" | clean | grep -vc '^;')
+        n=$(pg pg_restore --list < "$dir/$db.dump" | clean | grep -vc '^;' || true)
         [[ "$n" -gt 0 ]] || { echo "$dir/$db.dump lists no entries" >&2; exit 1; }
     done
 }
@@ -63,14 +65,14 @@ upgrade() {
     done
     # The target major is whatever the pinned image's binary reports.
     target=$(docker compose run --rm --no-deps -T --entrypoint postgres postgres --version </dev/null | clean | sed -n 's/.*PostgreSQL) \([0-9][0-9]*\).*/\1/p' | head -1)
-    running=$(pg psql --username postgres -Atq <<<'show server_version_num' | clean)
+    running=$(pg psql --username postgres -Atq <<<'show server_version_num' | clean) || {
+        echo "the old postgres is not running: pin the previous image in $COMPOSE_FILE, run docker compose up -d postgres, then rerun" >&2; exit 1; }
     running=$((running / 10000))
     [[ -n "$target" ]] || { echo "could not read the postgres major of the image in $COMPOSE_FILE" >&2; exit 1; }
     [[ "$running" != "$target" ]] || { echo "the running server is already postgres $target; nothing to upgrade (a rerun after the data move: restore from the dumps instead)" >&2; exit 1; }
 
     docker compose stop othala kratos hydra render
     backup
-    validate
     counts > "$dir/counts.before"
     # down, never -v: containers and networks go (stopped dependents block recreating postgres), named volumes stay.
     docker compose down

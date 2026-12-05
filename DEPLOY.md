@@ -42,7 +42,7 @@ docker compose up -d
 
 For an OIDC app added later, copy only its `<CLIENT_ID>_CLIENT_SECRET` line from a new `gen-secrets` run.
 
-Any secret variable (names ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`) also accepts `<VAR>_FILE`, the path of a mounted file such as `/run/secrets/csrf_secret`, instead of the value. Set one or the other: both, an empty path, an unreadable file, or an empty file stops startup. One trailing newline is stripped. Mount the file for both the config one-shot and the portal.
+Any secret variable (names ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`) also accepts `<VAR>_FILE`, the path of a mounted file such as `/run/secrets/csrf_secret`, instead of the value. Set one or the other: both, an empty path, an unreadable file, or an empty file stops startup. One trailing newline is stripped. Mount the file in every container that receives `secrets.env`: the config one-shot, the portal and, for the two `_PG_PASS` variables, postgres (`postgres-init.sh` honours `<VAR>_FILE` too).
 
 ## The first admin
 
@@ -104,7 +104,7 @@ With quadlets the render is a `Type=oneshot`, `RemainAfterExit=yes` unit writing
 
 - Image pin, `othala.env`, `secrets.env` or `courier/`: rerun the render and recreate what reads them:
   `docker compose up -d --force-recreate render kratos hydra othala caddy`.
-  Before 0.20.3 a repeated recreate under podman could fail with "address already allocated" (a job container took a pinned address); the example network now allocates dynamic addresses from `ip_range`, and `docker compose down` (volumes kept) then `up -d` clears an older stack.
+  Before 0.21.0 a repeated recreate under podman could fail with "address already allocated" (a job container took a pinned address); the example network now allocates dynamic addresses from `ip_range`, and `docker compose down` (volumes kept) then `up -d` clears an older stack.
 - `apps/` or `groups.yaml`: `docker compose kill -s SIGHUP othala`. The portal reloads and reconciles its Hydra
   clients.
 
@@ -165,8 +165,8 @@ Each release's `deploy/example/compose.yml` pins the upstream Ory digests its e2
 
 ## Upgrading
 
-1. Apply the release's "Config changes" from [`CHANGELOG.md`](CHANGELOG.md).
-2. Move the othala, Kratos and Hydra pins to the release's example.
+1. Apply the release's "Upgrade notes" from [`CHANGELOG.md`](CHANGELOG.md).
+2. Move the othala, Kratos and Hydra pins to the release's example. If the release moves the Postgres major (see step 5), leave the postgres pin where it is for now and do not `up` anything until step 5 is done: a new major refuses the old data directory and the stack stays down.
 3. Before an Ory pin change, `just backup <dir>` (the optional second argument is a `COMPOSE_FILE`-style colon-separated list of compose files, default `deploy/example/compose.yml`; a `pg_dump` of the kratos and hydra databases, as the backup runbook describes; `secrets.env` is yours to copy): Ory migrations are forward-only, so rolling back restores the dump. An
    othala-only rollback is a digest revert.
 4. `docker compose up -d --force-recreate render kratos hydra othala caddy` (a plain `up -d` leaves them on pre-upgrade config); the migrate services run automatically via `depends_on`. Check the OIDC discovery document and a real login.

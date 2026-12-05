@@ -63,7 +63,7 @@ if [[ "$OLD_PG" != "$NEW_PG" ]]; then
     rm -rf pg-upgrade
     bash ../deploy/example/pg-major-upgrade.sh upgrade "$PWD/pg-upgrade" "$COMPOSE_FILE" || { echo "  ✗ pg-major-upgrade failed"; RC=1; }
 else
-    timeout 300 docker compose up -d --force-recreate render kratos hydra othala caddy || { echo "  ✗ recreate failed"; RC=1; }
+    compose_up --force-recreate render kratos hydra othala caddy || { echo "  ✗ recreate failed"; RC=1; }
 fi
 up_and_wait
 

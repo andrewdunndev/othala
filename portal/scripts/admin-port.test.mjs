@@ -64,8 +64,8 @@ beforeEach(() => {
   restoreKratos();
 });
 
-test('admin GET mux serves exactly /healthz, /readyz and the api-keys read', () => {
-  assert.deepEqual([...ADMIN_GET.keys()].sort(), ['/admin/api-keys', '/healthz', '/readyz']);
+test('admin GET mux serves exactly /healthz, /readyz', () => {
+  assert.deepEqual([...ADMIN_GET.keys()].sort(), ['/healthz', '/readyz']);
 });
 
 test('admin POST mux serves exactly the admin endpoints', () => {

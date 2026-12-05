@@ -165,6 +165,19 @@ export async function enrollTotpSecret(
   return totpSecret;
 }
 
+/** A browser that stalls creating a context hangs the whole run; failing in 20 s names the test instead. */
+export async function newContextBounded(browser: import('playwright-core').Browser): Promise<BrowserContext> {
+  let timer: NodeJS.Timeout | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('newContext stalled (20s)')), 20_000);
+  });
+  try {
+    return await Promise.race([browser.newContext(), stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function adminAal2Context(opts: {
   browser: import('playwright-core').Browser;
   email: string;
@@ -172,7 +185,7 @@ export async function adminAal2Context(opts: {
   baseURL: string;
 }): Promise<BrowserContext> {
   const { browser, email, password, baseURL } = opts;
-  const ctx = await browser.newContext();
+  const ctx = await newContextBounded(browser);
 
   try {
     await loginViaJsonApi(ctx, { identifier: email, password }, baseURL);
@@ -315,7 +328,7 @@ export const test = base.extend<OthalaFixtures, OthalaWorkerFixtures>({
   }, { scope: 'worker' }],
 
   ctx: async ({ browser }, use) => {
-    const ctx = await browser.newContext();
+    const ctx = await newContextBounded(browser);
     await use(ctx);
     await ctx.close();
   },

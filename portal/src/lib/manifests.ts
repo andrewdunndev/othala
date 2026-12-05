@@ -51,8 +51,6 @@ export interface ClientManifest {
   skipAccessCheck: boolean;
   /** An OIDC client that takes an aal1 passkey session where it would ask for step-up. Portal policy: only the app gate reads it. */
   skipStepUp: boolean;
-  /** `consent.api_keys`: members of the access groups may mint static keys for this client (see api-keys.ts). */
-  apiKeys: boolean;
   sourcePath: string;
   /** Prerequisite names defined under requirements/. */
   requires?: string[];
@@ -249,7 +247,6 @@ export function parseManifest(yamlText: string, filename: string): ClientManifes
       clientGroups: [],
       skipAccessCheck: readFlag(c, 'skip_access_check', file) ?? false,
       skipStepUp: readFlag(c, 'skip_step_up', file) ?? false,
-      apiKeys: readFlag(c, 'api_keys', file) ?? false,
       sourcePath: file,
       requires: readRequires(p.requires),
       retiredIcon,
@@ -288,7 +285,6 @@ export function parseManifest(yamlText: string, filename: string): ClientManifes
     clientGroupsMalformed: c.client_groups !== undefined && !Array.isArray(c.client_groups),
     skipAccessCheck: readFlag(c, 'skip_access_check', file) ?? false,
     skipStepUp: readFlag(c, 'skip_step_up', file) ?? false,
-    apiKeys: readFlag(c, 'api_keys', file) ?? false,
     sourcePath: file,
     requires: readRequires(p.requires),
     retiredIcon,
@@ -529,13 +525,6 @@ export function validateClients(set: ClientManifest[]): string[] {
     }
     if (cm.clientGroups.length > 0 && !(isJwtClient(cm) && cm.grantTypes.includes('client_credentials'))) {
       errs.push(`${src}: consent.client_groups needs oidc.access_token_strategy: jwt and the client_credentials grant`);
-    }
-
-    if (cm.apiKeys && (cm.presentationOnly || !needsClientSecret(cm) || cm.redirectUris.length > 0)) {
-      errs.push(`${src}: consent.api_keys needs a dedicated confidential client: an oidc: block with a client secret and no redirect_uris`);
-    }
-    if (cm.apiKeys && cm.skipAccessCheck) {
-      errs.push(`${src}: consent.api_keys cannot be combined with consent.skip_access_check: an app open to everyone binds no group, so its keys would be minted and never listed`);
     }
 
     for (const role of cm.roles) {
