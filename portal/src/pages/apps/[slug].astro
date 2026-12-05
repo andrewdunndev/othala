@@ -24,8 +24,6 @@ import {
 } from '../../lib/tiles';
 import { getSession } from '../../lib/kratos';
 import { getIdentity } from '../../lib/admin-api';
-import { apiKeysPath } from '../../lib/api-keys';
-import { servingManifests } from '../../lib/manifest-store';
 import { parseIdentity } from '../../lib/identity-facts';
 import { devMockIdentity } from '../../lib/dev-mock';
 import type { Identity } from '../../lib/types';
@@ -73,8 +71,6 @@ const meta = identity?.metadata_admin;
 const requirements = requirementsFor(entry, loadRequirements());
 const readiness = tileReadiness(entry, meta?.prerequisites ?? []);
 const guide = splitGuide(entry.educationHtml);
-// Keys are offered to a person who may enter the app; the key page applies the full gate.
-const keysHref = userCanSeeTile(entry, groups) ? apiKeysPath(entry.slug, servingManifests()) : undefined;
 ---
 <Layout title={entry.name} description={entry.description}>
   <Fragment slot="header-actions">
@@ -99,7 +95,6 @@ const keysHref = userCanSeeTile(entry, groups) ? apiKeysPath(entry.slug, serving
     </header>
 
     <section class="app-body" aria-label={`Guide for ${entry.name}`}>
-      {keysHref && <p class="app-keys"><a href={keysHref}>API keys for {entry.name} →</a></p>}
       <GuideSections guide={guide} topic={entry.name} />
       <CopyChips />
     </section>

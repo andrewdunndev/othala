@@ -144,17 +144,9 @@ resolve its alias to that address for its callers (`extra_hosts` in the example)
 ([`ARCHITECTURE.md` § Trust boundary](ARCHITECTURE.md#trust-boundary)).
 `internal: true` on that network is the boundary, rootful or rootless; podman needs 5.8 or later.
 
-A resource server or gateway reads an app's keys at `GET https://<othala host>/api-keys` (HTTP Basic, the app's own
-client secret), served by the public listener through the same Caddy route as everything else. It never joins
-`internal`, which also carries the unauthenticated Kratos and Hydra admin APIs. The site edge may require mTLS on
-that path in front of Caddy; nothing about it needs the admin port.
-
 Browser clients on another origin are unsupported: Hydra's CORS allowlist is `OTHALA_PUBLIC_URL` only.
 
-`/api-keys` is limited per client address to 60 requests a minute, against a gateway that pulls once a minute; set
-`OTHALA_API_KEYS_RATE_LIMIT` in the Caddy container's environment (the example compose passes none) to lower it.
-
-The edge rate-limit zones key on `{client_ip}`: behind a load balancer, set `trusted_proxies_strict` beside
+Both edge rate-limit zones key on `{client_ip}`: behind a load balancer, set `trusted_proxies_strict` beside
 `trusted_proxies`, or a client picks its own address.
 
 ## Images

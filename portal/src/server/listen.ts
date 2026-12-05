@@ -1,13 +1,13 @@
 // Dual listener. PUBLIC (8080 on 0.0.0.0): the lazily imported Astro SSR handler (OAuth2 providers, /auth/*, /admin/*).
 // ADMIN (4431 on PORTAL_ADMIN_BIND_HOST, default 127.0.0.1 outside production): its own mux for /healthz, /readyz, the seven Kratos webhooks
-// (recovery-gate, login-code-gate, profile-gate, second-factor-gate, profile-sessions, passkey-prune, revoke-grants), and Hydra's token-hook; never delegates to Astro. Also runs the grant sweep timer.
+// (recovery-gate, login-code-gate, profile-gate, second-factor-gate, profile-sessions, passkey-prune, revoke-grants) and Hydra's token-hook; never delegates to Astro. Also runs the grant sweep timer.
 // RECOVERY_GATE_SECRET guards the webhooks: constant-time compare, fail-closed when unset.
 // Bundled by build:listener from boot.ts; run with `node ./dist/server/listen.mjs` after `npm run build`.
 // boot.ts checks the env before importing this module, which loads lib/config.ts and throws on the first missing var.
 
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { getIdentity, getIdentityWithoutCredentials, listIdentities, listSessions, revokeSession, prunePasskeyNames, listIdentitiesWithCredentials, patchGrantsRevoked } from '../lib/admin-api';
+import { timingSafeEqual } from 'node:crypto';
+import { getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, listIdentitiesWithCredentials, patchGrantsRevoked } from '../lib/admin-api';
 import { revokeThenStamp, startGrantSweep, SWEEP_INTERVAL_MS } from '../lib/grant-reconcile';
 import { revokeHydraSessions } from '../lib/revoke';
 import { decideAccess } from '../lib/gate';
@@ -17,9 +17,7 @@ import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL } from '../lib/constants';
 import type { Identity } from '../lib/types';
 import { upstream } from '../lib/oauth2-handlers';
 import { accessTokenGroups } from '../lib/claims';
-import { CLIENT_ID_RE, clientSecretFrom, droppedManifests, isJwtClient, secretEnvVar } from '../lib/manifests';
-import { clientSecretEnv } from '../lib/config';
-import { gatewayRows, parseBasic, secretMatches } from '../lib/api-key-gateway';
+import { isJwtClient } from '../lib/manifests';
 import { servingManifest } from '../lib/manifest-store';
 import { adminBindHost } from './startup-env';
 
@@ -28,7 +26,7 @@ const HOST = '0.0.0.0';
 const ADMIN_PORT = 4431; // Kratos webhooks in kratos.yml target this port
 
 /** The Kratos admin client the hooks call; a parameter so tests can stand in a stub. */
-const ADMIN_CLIENT = { listIdentities, getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
+const ADMIN_CLIENT = { getIdentity, getIdentityWithoutCredentials, listSessions, revokeSession, prunePasskeyNames, revokeGrants: revokeHydraSessions, stampMarker: patchGrantsRevoked };
 type AdminClient = typeof ADMIN_CLIENT;
 type Handler = (req: IncomingMessage, res: ServerResponse, client?: AdminClient) => unknown;
 type Verdict = { refuse: boolean; admin?: boolean; reason: string };
@@ -432,66 +430,6 @@ async function handleReadyz(res: ServerResponse): Promise<void> {
   else sendJson(res, 200, { status: 'ok' });
 }
 
-/**
- * GET /api-keys, on the public listener: a resource server's read of one app's key hashes. HTTP Basic, the client_id and its client secret;
- * an unknown client and a wrong secret answer the same 401. A client with api_keys off that presents the right secret
- * gets `200 []`, so a puller that keeps its last config on anything but a 200 still drops the keys when the flag is turned
- * off; so does the secret holder of a manifest dropped by lint. Any failure to list is a 503, never a short list. A 200 is every key of every identity that could be read: an
- * identity that cannot be read is skipped and logged, and its keys stop working until it can.
- */
-export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, client: AdminClient = ADMIN_CLIENT): Promise<void> {
-  const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
-  if (req.method !== 'GET') {
-    res.writeHead(405, { ...headers, Allow: 'GET' });
-    res.end(JSON.stringify({ error: 'method not allowed' }));
-    return;
-  }
-  const basic = parseBasic(req.headers?.authorization);
-  const manifest = basic && CLIENT_ID_RE.test(basic.user) ? servingManifest(basic.user) : undefined;
-  let expected = manifest ? clientSecretFrom(clientSecretEnv(), manifest) : undefined;
-  // A manifest dropped by lint serves nothing, so its secret holder gets `200 []` and a puller drops its keys: a
-  // revocation must not wait on the manifest being fixed. Without a parsed client_id there is nobody to answer.
-  let droppedId: string | undefined;
-  try {
-    droppedId = !manifest && basic && CLIENT_ID_RE.test(basic.user)
-      ? droppedManifests().find((d) => d.clientId === basic.user)?.clientId
-      : undefined;
-  } catch (err) {
-    console.error('[portal/api-keys] manifest listing failed:', (err as Error)?.message ?? err);
-    res.writeHead(503, headers);
-    res.end(JSON.stringify({ error: 'unavailable' }));
-    return;
-  }
-  if (droppedId) expected = clientSecretEnv()[secretEnvVar(droppedId)] || undefined;
-  // An unknown client is compared against a throwaway secret, so its answer costs what a wrong secret's does.
-  const matched = secretMatches(basic?.pass ?? '', expected ?? randomBytes(16).toString('hex')) && expected !== undefined;
-  if (matched && droppedId) {
-    res.writeHead(200, headers);
-    res.end('[]');
-    return;
-  }
-  if (!basic || !manifest || !matched) {
-    res.writeHead(401, { ...headers, 'WWW-Authenticate': 'Basic realm="othala"' });
-    res.end(JSON.stringify({ error: 'unauthorized' }));
-    return;
-  }
-  if (!manifest.apiKeys) {
-    res.writeHead(200, headers);
-    res.end('[]');
-    return;
-  }
-  try {
-    const rows = gatewayRows(await client.listIdentities(), manifest, (id, err) =>
-      console.error(`[portal/api-keys] skipped identity ${String(id)}:`, (err as Error)?.message ?? err));
-    res.writeHead(200, headers);
-    res.end(JSON.stringify(rows));
-  } catch (err) {
-    console.error('[portal/api-keys] identity listing failed:', (err as Error)?.message ?? err);
-    res.writeHead(503, headers);
-    res.end(JSON.stringify({ error: 'unavailable' }));
-  }
-}
-
 /** The admin mux, by method then path. Disjoint from the public routes. */
 export const ADMIN_GET: ReadonlyMap<string, Handler> = new Map<string, Handler>([
   ['/healthz', (_req, res) => sendJson(res, 200, { status: 'ok' })],
@@ -545,16 +483,6 @@ export async function createPublicServer() {
   process.env.ASTRO_NODE_AUTOSTART = 'disabled';
   const { handler: ssrHandler } = await import('./entry.mjs');
   return http.createServer((req, res) => {
-    if (pathOf(req.url) === '/api-keys') {
-      handleApiKeys(req, res).catch((err: unknown) => {
-        upstream('api-keys', err);
-        if (!res.headersSent) {
-          res.writeHead(500, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
-          res.end('internal server error');
-        }
-      });
-      return;
-    }
     ssrHandler(req, res, (err: unknown) => {
       // Unmatched route or error: emit a plain 404/500 rather than hang.
       if (err) {

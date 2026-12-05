@@ -4,7 +4,6 @@ import type { MetadataAdmin } from './admin-api';
 import { GROUP_RE } from './access-groups';
 import { CREDENTIAL_ID_RE, cleanPasskeyName } from './passkey-names';
 import { CLIENT_ID_RE } from './manifests';
-import { cleanApiKeyEntry, type ApiKeyEntry } from './api-keys';
 import { avatarProblem, type Avatar } from './avatar';
 
 const ROLE_NAME_RE = /^[a-z][a-z0-9_\-]*$/;
@@ -17,7 +16,7 @@ export class MetadataAdminError extends Error {
   }
 }
 
-const ALLOWED_KEYS = new Set(['groups', 'roles', 'admin', 'prerequisites', 'passkeyNames', 'avatar', 'grants_revoked', 'api_keys']);
+const ALLOWED_KEYS = new Set(['groups', 'roles', 'admin', 'prerequisites', 'passkeyNames', 'avatar', 'grants_revoked']);
 const PREREQUISITE_RE = /^[a-z][a-z0-9-]{0,39}$/;
 
 export function validateMetadataAdmin(input: unknown): MetadataAdmin {
@@ -31,7 +30,7 @@ export function validateMetadataAdmin(input: unknown): MetadataAdmin {
   for (const key of Object.keys(input)) {
     if (!ALLOWED_KEYS.has(key)) {
       throw new MetadataAdminError(
-        `metadata_admin: unknown field "${key}". Allowed: groups, roles, admin, prerequisites, passkeyNames, avatar, grants_revoked, api_keys.`,
+        `metadata_admin: unknown field "${key}". Allowed: groups, roles, admin, prerequisites, passkeyNames, avatar, grants_revoked.`,
       );
     }
   }
@@ -69,10 +68,6 @@ export function validateMetadataAdmin(input: unknown): MetadataAdmin {
     out.grants_revoked = { fp: m.fp, at: m.at };
   }
 
-  if ('api_keys' in obj && obj.api_keys !== undefined) {
-    out.api_keys = validateApiKeys(obj.api_keys);
-  }
-
   if ('admin' in obj && obj.admin !== undefined) {
     if (typeof obj.admin !== 'boolean') {
       throw new MetadataAdminError(
@@ -82,19 +77,6 @@ export function validateMetadataAdmin(input: unknown): MetadataAdmin {
     out.admin = obj.admin;
   }
 
-  return out;
-}
-
-function validateApiKeys(value: unknown): Record<string, ApiKeyEntry> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new MetadataAdminError('metadata_admin.api_keys must be an object keyed by the sha256 hex of the key.');
-  }
-  const out: Record<string, ApiKeyEntry> = {};
-  for (const [hash, entry] of Object.entries(value as Record<string, unknown>)) {
-    const clean = cleanApiKeyEntry(hash, entry);
-    if (!clean) throw new MetadataAdminError(`metadata_admin.api_keys["${hash}"]: needs a 64-hex key, a client_id, a short name and an ISO created_at.`);
-    out[hash] = clean;
-  }
   return out;
 }
 

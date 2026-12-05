@@ -57,23 +57,8 @@ Each names its enforcer and the test that fails if it stops working.
 - **Internal-network admin listener.** `portal/src/server/listen.ts`: privileged routes
   on a separate internal-network listener whose mux is disjoint from the public one,
   guarded by one bearer secret compared with `bearerMatches`
-  (constant-time, fail-closed on an unset secret). The one exception is the
-  `handleApiKeys` read, which takes per-client HTTP Basic (the client secret,
-  `secretMatches`) because it lists every holder's key hashes and group sets for
-  one app; an app with `api_keys` off answers `200 []` to its secret holder, so
-  a puller clears its keys, and 401 means an unknown client or a wrong secret.
-  Tests: `portal/scripts/public-mux-disjoint.test.mjs`,
-  `portal/src/lib/api-key-gateway.test.ts`.
-- **API keys.** `portal/src/lib/api-keys.ts`, `portal/src/lib/api-key-actions.ts`:
-  a static bearer an app opts into with `consent.api_keys`. Only the sha256 is
-  stored (`metadata_admin.api_keys`); the key is shown once, in the create
-  response, and only after the write succeeds. Minting and revoking pass the
-  app's gate with step-up honoured, read with credentials (`getIdentity`); a
-  create also needs a recent sign-in (`keyCreateReauth`). A key survives a
-  credential reset and is suspended, not revoked, by removal from its bound
-  groups or deactivation (`gatewayRows`); the admin edit form is a JSON Patch
-  that never writes `api_keys` (`updateIdentity`). Tests: `portal/src/lib/api-key-actions.test.ts`,
-  `portal/src/lib/api-key-gateway.test.ts`.
+  (constant-time, fail-closed on an unset secret). Test:
+  `portal/scripts/public-mux-disjoint.test.mjs`.
 - **Recovery is not a path to admin.** The recovery `after` hook in
   `kratos/kratos.yml` posts `kratos/hooks/recovery-gate.jsonnet` to that internal
   gate before the privileged settings session issues; `shouldRefuseRecovery`
@@ -172,19 +157,8 @@ Each names its enforcer and the test that fails if it stops working.
   reaches in-app admin. Refresh chains obey the same cap: a Hydra token hook refuses a refresh once the subject has no
   active Kratos session, and fails closed, so no token exchange succeeds while the portal is down. A refusal revokes nothing: it suspends
   the chain until the subject signs in again. A single-session revoke suspends it only when it was the subject's last session; a suspected theft takes the subject-wide revoke.
-- **The key list is public-listener exposure of the same class as Hydra's `/oauth2/token`.** `GET /api-keys` is reachable
-  wherever the portal is, authenticated by `client_secret_basic` with the app's client secret, exactly as the token
-  endpoint authenticates a confidential client. A guessed secret yields only that app's hashed keys and owner ids, so
-  keep client secrets high-entropy (the generated ones are). Caddy limits the path per client address, 60 a minute by
-  default (`OTHALA_API_KEYS_RATE_LIMIT`), which bounds guessing. A resource server that trusts JWT access tokens must pin
-  `client_id`, because every client's JWT shares one signing key.
-- **A key list is only as fresh as the resource server's last 200.** `GET /api-keys` revokes by omission, so a
-  puller that keeps its last list on a 401 or 503 keeps the keys of a revoked, deactivated or de-grouped member alive
-  through a portal or Kratos outage. A manifest dropped by lint answers its secret holder `200 []` (the keys stop), but
-  a Kratos outage answers 503 and freezes the list. The puller chooses how long to hold a last-known list
-  (`site/src/content/docs/guides/per-app-oidc.md`, Reading the keys). The same holds for a JWT access token: it cannot
-  be revoked and lives its `access_token_lifespan`, and every client's JWT shares one signing key, so a resource server
-  must pin `client_id` as well as the signature.
+- **A JWT access token cannot be revoked.** It lives its `access_token_lifespan`, and every client's JWT shares one signing
+  key, so a resource server that accepts them must pin `client_id` as well as the signature.
 - **Role rank is a convention no code enforces.** `lookupRole`
   (`portal/src/lib/claims.ts`) reads declaration order in `consent.roles` as
   descending privilege, so a manifest listing roles ascending silently downgrades

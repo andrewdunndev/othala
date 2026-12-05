@@ -64,7 +64,7 @@ beforeEach(() => {
   restoreKratos();
 });
 
-test('admin GET mux serves exactly /healthz, /readyz only (the api-keys read is on the public listener)', () => {
+test('admin GET mux serves exactly /healthz, /readyz', () => {
   assert.deepEqual([...ADMIN_GET.keys()].sort(), ['/healthz', '/readyz']);
 });
 

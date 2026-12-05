@@ -47,18 +47,6 @@ people who can see the tile), into `apps/` under `/etc/othala` and SIGHUP the po
 
 `oidc.access_token_strategy: jwt` (optional, default `opaque`) gives that client signed JWT access tokens with a `groups` claim: the same groups its ID token gets (its `presentation.access` and `consent.group_role_map` keys the person holds), always an array, when the `groups` scope is granted and `emit_groups_claim` is not false. Hydra nests custom access-token claims under `ext`, so a resource server reads `ext.groups`. Hydra signs every client's JWT with the same issuer key, so a resource server must check the signature and also pin the token's `client_id` to its own: a token minted for another app's client carries valid groups, and `client_groups` may name groups other apps bind. The claim is recomputed from the live identity at every refresh, so a removed group is gone at the next one; an access token already issued keeps its groups until it expires, so pair it with `oidc.access_token_lifespan` (a duration such as `15m`, set on every grant; dropping the key returns the client to Hydra's default). A jwt client must set `access_token_lifespan` (the gateway cannot revoke a JWT) and list `groups` in `oidc.scope`. `oidc.access_token_lifespan` is a duration such as `15m` applied to every grant the client uses. `consent.client_groups` is the list of group names a `client_credentials` jwt client's tokens carry (there is no person), each a valid group name and the only opt-in. Changing the strategy or `client_groups` ends the client's grants. The ID token's groups keep their consent-time value across refreshes. Only a group removal through the Kratos admin API reaches the refresh hook: removal in the portal admin revokes the person's grants.
 
-`consent.api_keys: true` (optional, default false) lets anyone who may enter the app mint static API keys for it at `/account/keys/<client_id>`. It needs a dedicated confidential client: an `oidc:` block with a client secret, no `redirect_uris`, and `grant_types` either unset or exactly `[client_credentials]`. Fixture: `e2e/content/apps/keysvc.yaml`.
-
-### Reading the keys
-
-Only the sha256 of a key is stored. The app's resource server reads the hashes from the public origin, `GET /api-keys`, with HTTP Basic: the client_id as the username and the client secret as the password. It answers 401 for an unknown client or a wrong secret, `200 []` for the secret holder of a client whose `api_keys` is off or whose manifest the lint dropped, 503 when Kratos cannot be read (never a partial list), and otherwise a JSON array sorted by owner then hash:
-
-```json
-[{ "hash": "sha256:<64 hex>", "owner": "<identity id>", "groups": ["<bound group>"] }]
-```
-
-To authorise a request, hash the presented key (sha256 over the whole string, `oth_` prefix included), look it up, and take `groups` as the caller's groups. `groups` holds only the groups this app binds that the owner still holds; a key whose owner is deactivated, refused by the app's gate or left with no bound group is not listed, so removing a person from the group ends their keys at the next read. Poll the list; the portal does not push. Replace the list you hold only on a 200. On a 401 or a 503 keep the last list, but only for a bounded time you choose (a few poll periods): a revoked key, a deactivated member or a group removal reaches you only through a 200, so a puller that keeps a stale list indefinitely keeps those keys alive through a portal or Kratos outage. Pinned by `portal/src/lib/api-key-endpoint.test.ts` and `e2e/playwright/tests/zzf-api-keys.spec.ts`.
-
 ## Wiring a new relying party
 
 Generate a client secret, store it, and write the manifest with
