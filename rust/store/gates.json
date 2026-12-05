@@ -1,1 +1,0 @@
-{ "doc": true, "mutants": { "floor": 23, "tests": ["store", "testkit", "base"] } }

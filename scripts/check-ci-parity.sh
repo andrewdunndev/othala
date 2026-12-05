@@ -24,7 +24,6 @@ trap 'rm -rf "$tmp"' EXIT
 # the yaml package comes from portal's lockfile; purity never installs (CI's check-purity runs `just setup` first)
 [ -d portal/node_modules/yaml ] || { echo "check-ci-parity: portal deps missing: run \`just setup\`"; exit 1; }
 just --dump --dump-format json > "$tmp/root.json"
-just --justfile rust/justfile --dump --dump-format json > "$tmp/rust.json"
 PARITY_TMP="$tmp" PARITY_REPO="$root" node - "${CI_FILE:-.gitlab-ci.yml}" <<'JS'
 const fs = require('fs');
 const path = require('path');
@@ -38,11 +37,8 @@ const err = (m) => errors.push(m);
 
 // Setup lines a job may run besides `just`: they prepare the checkout or toolchain and decide nothing.
 const SETUP = [
-  /^cd rust$/,                                                              // recipes of the rust workspace run from rust/
   /^git config --global --add safe\.directory "\$CI_PROJECT_DIR"$/,         // checkout uid differs from the job user
   /^git fetch origin \+refs\/heads\/main:refs\/remotes\/origin\/main$/,     // the base ref a recipe diffs against
-  /^rustup toolchain install( [\w.-]+)*( --profile minimal)?$/,             // toolchains the recipes use
-  /^cargo install --locked cargo-deny@\$\(just deny-pin\)$/,                // the tool pin lives in the justfile
 ];
 // a `just` call: a recipe name, then double-quoted literals (no expansion, command or control characters) or plain words
 const JUST = /^just ([a-z][\w-]*)( "[^"$`;&|]*"| [\w./=-]+)*$/;
@@ -52,10 +48,9 @@ const EXEMPT_IF = [
   /^\$CI_PIPELINE_SOURCE == "schedule"$/,
   /^\$CI_PIPELINE_SOURCE =~ \/\^\((web\|api|api\|web)\)\$\/$/,
 ];
-// Variables that change how just, the shell, node, cargo or git behave, so a job could redirect a recipe
+// Variables that change how just, the shell, node or git behave, so a job could redirect a recipe
 // without a script line. Refused at top level, in default and per job. The keys the files use today
 // (all harmless): GIT_DEPTH, GIT_LFS_SKIP_SMUDGE, AUTH_REGISTRY, AUTH_VERSION, VERSION, CRATE, SHARD.
-// The rust compiler-flag names are not listed here: rust/canary.sh already refuses them repo-wide, CI files included.
 const BAD_VAR = /^(JUST_|BASH_ENV$|ENV$|SHELL|PATH$|LD_|NODE_OPTIONS$|npm_config_|GIT_(CONFIG|EXEC)|PROMPT_COMMAND)/;
 // images a merge-request or push job may run on: the catalog's digest-pinned pipeline images
 const GOOD_IMAGE = /^registry\.gitlab\.com\/dunn\.dev\/pipeline\/[\w-]+:[\d.]+@sha256:[0-9a-f]{64}$/;
@@ -137,24 +132,22 @@ const withExtends = (name, seen = []) => {
 
 // reachability from `just preflight`
 const loadJust = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).recipes;
-const recipes = { root: loadJust(path.join(process.env.PARITY_TMP, 'root.json')), rust: loadJust(path.join(process.env.PARITY_TMP, 'rust.json')) };
+const recipes = loadJust(path.join(process.env.PARITY_TMP, 'root.json'));
 const body = (r) => r.body.map((ln) => ln.filter((f) => typeof f === 'string').join(''));
-const reach = { root: new Set(), rust: new Set() };
-const visit = (scope, name) => {
-  if (reach[scope].has(name)) return;
-  const r = recipes[scope][name]; if (!r) return;
-  reach[scope].add(name);
-  for (const d of r.dependencies) visit(scope, d.recipe);
+const reach = new Set();
+const visit = (name) => {
+  if (reach.has(name)) return;
+  const r = recipes[name]; if (!r) return;
+  reach.add(name);
+  for (const d of r.dependencies) visit(d.recipe);
   for (const raw of body(r)) {
     if (/^\s*#/.test(raw)) continue;
     // a `just x` inside an echo or printf message is text, not a call
     const ln = raw.replace(/\b(echo|printf)\s+("(?:[^"\\]|\\.)*"|'[^']*')/g, '');
-    // a preflight line that says `cd rust` calls the rust workspace's recipes; elsewhere a call stays in its file
-    const sc = name === 'preflight' && /cd rust\b/.test(ln) ? 'rust' : scope;
-    for (const m of ln.matchAll(/\bjust ([a-z][\w-]*)/g)) visit(sc, m[1]);
+    for (const m of ln.matchAll(/\bjust ([a-z][\w-]*)/g)) visit(m[1]);
   }
 };
-if (!recipes.root.preflight) err('the root justfile has no `preflight` recipe'); else visit('root', 'preflight');
+if (!recipes.preflight) err('the justfile has no `preflight` recipe'); else visit('preflight');
 
 // is the job exempt: every rule that is not `when: never` names a tag, schedule or web/api run
 const exempt = (rules) => {
@@ -202,14 +195,13 @@ for (const name of Object.keys(doc)) {
   const imgName = isObj(img) ? img.name : img;
   if (lines(name, 'script', eff.script).length + lines(name, 'before_script', eff.before_script).length > 0 && !GOOD_IMAGE.test(String(imgName)))
     err(`${name}: image ${JSON.stringify(imgName)} is not a digest-pinned pipeline image (registry.gitlab.com/dunn.dev/pipeline/...@sha256:...)`);
-  let scope = 'root';
   for (const key of ['before_script', 'script', 'after_script']) {
     for (const line of lines(name, key, eff[key])) {
-      if (SETUP.some((re) => re.test(line))) { if (line === 'cd rust') scope = 'rust'; continue; }
+      if (SETUP.some((re) => re.test(line))) continue;
       const m = JUST.exec(line);
       if (!m) { err(`${name}: ${key} runs \`${line}\`; put it in a just recipe (setup lines are allowlisted in scripts/check-ci-parity.sh)`); continue; }
-      if (!recipes[scope][m[1]]) err(`${name}: \`just ${m[1]}\` is not a recipe of the ${scope} justfile`);
-      else if (!reach[scope].has(m[1])) err(`${name}: \`just ${m[1]}\` (${scope} justfile) is not reachable from \`just preflight\`; add it there, or make the job a release, schedule or tag job`);
+      if (!recipes[m[1]]) err(`${name}: \`just ${m[1]}\` is not a recipe of the justfile`);
+      else if (!reach.has(m[1])) err(`${name}: \`just ${m[1]}\` is not reachable from \`just preflight\`; add it there, or make the job a release, schedule or tag job`);
     }
   }
 }
