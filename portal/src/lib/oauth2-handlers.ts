@@ -9,7 +9,7 @@ import { getIdentity as defaultGetIdentity, revokeSession as defaultRevokeSessio
 import { getSession as defaultGetSession } from './kratos';
 import { slide as defaultSlide, type Slid } from './session-slide';
 import { decideAccess, enforceAccessGate } from './gate';
-import { accessTokenGroups, composeIDTokenClaims } from './claims';
+import { accessTokenGroups, accessTokenUsername, composeIDTokenClaims } from './claims';
 import type { ClientManifest } from './manifests';
 import { servingManifest } from './manifest-store';
 import { verifyToken, CSRFError } from './csrf';
@@ -279,6 +279,7 @@ export async function acceptConsentRequest(
   const manifest = d.manifest(clientId);
   const idTokenClaims = composeIDTokenClaims(identity, manifest, consent.requested_scope ?? []);
   const groups = accessTokenGroups(identity, manifest, consent.requested_scope ?? []);
+  const username = accessTokenUsername(identity, manifest, consent.requested_scope ?? []);
   const remembered = !!manifest?.skipConsent && !isDeviceRequest(consent.request_url);
   try {
     const { redirect_to } = await d.oauth2.acceptOAuth2ConsentRequest({
@@ -291,7 +292,7 @@ export async function acceptConsentRequest(
         remember_for: remembered ? CONSENT_REMEMBER_SECONDS : undefined,
         session: {
           id_token: idTokenClaims,
-          access_token: groups ? { groups } : {},
+          access_token: { ...(groups && { groups }), ...(username && { preferred_username: username }) },
         },
       },
     });

@@ -6,6 +6,12 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The git tag is the authoritative version; `portal/package.json` mirrors it.
 
+## [Unreleased]
+
+### Added
+
+- JWT access tokens carry `ext.preferred_username` (the ID token's username) when the `profile` scope is granted, recomputed at every refresh and absent from `client_credentials` tokens (`accessTokenUsername` in `portal/src/lib/claims.ts`, the token hook in `portal/src/server/listen.ts`). A jwt client that wants it adds `profile` to `oidc.scope`.
+
 ## [0.21.0] - 2026-12-05
 
 ### Upgrade notes

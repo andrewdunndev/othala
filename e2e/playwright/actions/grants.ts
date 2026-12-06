@@ -16,6 +16,8 @@ export interface GrantApp {
   clientId: string;
   redirectUri: string;
   secretEnv: string;
+  /** Requested scopes; defaults to the grafana set. */
+  scope?: string;
 }
 export const GRAFANA_APP: GrantApp = { clientId: GRAFANA_CLIENT_ID, redirectUri: GRAFANA_REDIRECT_URI, secretEnv: 'GRAFANA_CLIENT_SECRET' };
 
@@ -24,7 +26,7 @@ export async function authorizeOffline(ctx: BrowserContext, baseURL: string, app
     `${baseURL}/oauth2/auth` +
     `?client_id=${app.clientId}` +
     `&response_type=code` +
-    `&scope=${encodeURIComponent('openid email groups offline_access')}` +
+    `&scope=${encodeURIComponent(app.scope ?? 'openid email groups offline_access')}` +
     `&redirect_uri=${encodeURIComponent(app.redirectUri)}` +
     `&state=grants-state` +
     `&nonce=grants-nonce`;

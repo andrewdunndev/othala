@@ -19,7 +19,7 @@ oidc:
     - refresh_token
   response_types:
     - code
-  scope: openid email groups offline_access
+  scope: openid email profile groups offline_access
   redirect_uris:
     - https://gateway.othala.test/oauth/callback
   token_endpoint_auth_method: client_secret_basic
