@@ -1,4 +1,4 @@
-// ZZE — a jwt client's access token is a signed JWT whose groups claim is exactly the groups its manifest binds, recomputed
+// ZZE — a jwt client's access token is a signed JWT whose groups claim is exactly the groups its manifest binds and whose preferred_username is the user's, recomputed
 // at every refresh; an opaque client's token stays opaque. Hydra nests custom access-token claims under `ext`.
 
 import { decodeJwt } from 'jose';
@@ -8,7 +8,8 @@ import { adminApi } from '../actions/kratos-admin';
 import { loginViaJsonApi } from '../actions/login';
 import { authorizeOffline, GRAFANA_APP, tokenGrant, type GrantApp } from '../actions/grants';
 
-const GATEWAY_APP: GrantApp = { clientId: 'gateway', redirectUri: 'https://gateway.othala.test/oauth/callback', secretEnv: 'GATEWAY_CLIENT_SECRET' };
+const GATEWAY_APP: GrantApp = { clientId: 'gateway', redirectUri: 'https://gateway.othala.test/oauth/callback', secretEnv: 'GATEWAY_CLIENT_SECRET',
+  scope: 'openid email profile groups offline_access' };
 
 async function grant(browser: import('@playwright/test').Browser, baseURL: string, hydraPublicURL: string, email: string, app: GrantApp) {
   const ctx = await browser.newContext();
@@ -34,6 +35,7 @@ async function refresh(browser: import('@playwright/test').Browser, hydraPublicU
   }
 }
 
+const usernameOf = (jwt: string): unknown => (decodeJwt(jwt).ext as { preferred_username?: unknown } | undefined)?.preferred_username;
 const groupsOf = (jwt: string): unknown => (decodeJwt(jwt).ext as { groups?: unknown } | undefined)?.groups;
 
 test('ZZE — a jwt client carries exactly its bound groups, an opaque client stays opaque, a removed group drops at refresh', async ({ browser, baseURL, hydraPublicURL }) => {
@@ -50,6 +52,7 @@ test('ZZE — a jwt client carries exactly its bound groups, an opaque client st
   const issued = await grant(browser, baseURL!, hydraPublicURL, member.email, GATEWAY_APP);
   expect(issued.access_token.split('.'), 'ZZE1: a jwt client gets a three-part JWT').toHaveLength(3);
   expect(groupsOf(issued.access_token), 'ZZE1: exactly the bound groups').toEqual(['gateway-access', 'gateway-extra']);
+  expect(usernameOf(issued.access_token), 'ZZE1: ext.preferred_username is the seeded username').toBe(username);
   const claims = decodeJwt(issued.access_token);
   expect((claims.exp as number) - (claims.iat as number), 'ZZE1: access_token_lifespan 15m reaches Hydra').toBeGreaterThanOrEqual(899);
   expect((claims.exp as number) - (claims.iat as number), 'ZZE1: and not the 1h default').toBeLessThanOrEqual(901);
@@ -64,6 +67,7 @@ test('ZZE — a jwt client carries exactly its bound groups, an opaque client st
   expect(patched.ok, `ZZE3: group removal: ${patched.status}`).toBe(true);
   const rotated = await refresh(browser, hydraPublicURL, issued.refresh_token, GATEWAY_APP);
   expect(groupsOf(rotated.access_token), 'ZZE3: the removed group is gone after refresh').toEqual(['gateway-access']);
+  expect(usernameOf(rotated.access_token), 'ZZE3: ext.preferred_username survives the refresh').toBe(username);
 });
 
 test('ZZE4 — a jwt client_credentials client carries exactly consent.client_groups', async ({ browser, hydraPublicURL }) => {
@@ -75,6 +79,7 @@ test('ZZE4 — a jwt client_credentials client carries exactly consent.client_gr
     const token = ((await resp.json()) as { access_token: string }).access_token;
     expect(token.split('.'), 'ZZE4: a three-part JWT').toHaveLength(3);
     expect(groupsOf(token), 'ZZE4: exactly the manifest client_groups').toEqual(['gateway-service']);
+    expect(usernameOf(token), 'ZZE4: no user, so no preferred_username').toBeUndefined();
   } finally {
     await ctx.close();
   }

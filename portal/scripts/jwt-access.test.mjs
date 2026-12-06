@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { ResponseError } from '@ory/client-fetch';
 import { invalidateManifestCache, parseManifest, setContentDir, validateClients } from '../src/lib/manifests.ts';
-import { accessTokenGroups, boundGroups } from '../src/lib/claims.ts';
+import { accessTokenGroups, accessTokenUsername, boundGroups } from '../src/lib/claims.ts';
 import { accessFingerprint, buildClientBody } from '../src/lib/register-clients.ts';
 import { handleAdminRequest } from '../src/server/listen.ts';
 import { acceptConsentRequest } from '../src/lib/oauth2-handlers.ts';
@@ -186,4 +186,39 @@ test('consent: a jwt client gets the bound groups in access_token, an opaque cli
   assert.deepEqual(j.access_token, { groups: ['gw-access', 'gw-admin'] });
   assert.deepEqual(j.id_token.groups.filter((g) => g.startsWith('gw-')), ['gw-access', 'gw-admin']);
   assert.deepEqual((await consentSession(opaque(), GROUPS)).access_token, {});
+});
+
+test('claims: preferred_username is the ID token value, only for a jwt client with the profile scope', () => {
+  assert.equal(accessTokenUsername(who(GROUPS), jwt(), ['openid', 'profile']), 'ada');
+  assert.equal(accessTokenUsername(who(GROUPS), jwt(), ['openid', 'groups']), undefined, 'no profile scope');
+  assert.equal(accessTokenUsername(who(GROUPS), opaque(), ['profile']), undefined);
+  assert.equal(accessTokenUsername(null, jwt(), ['profile']), undefined, 'no identity: absent, never empty');
+});
+
+test('consent: a jwt client with profile gets preferred_username beside groups; without profile it is absent', async () => {
+  const j = await consentSession(jwt(), GROUPS, ['openid', 'groups', 'profile']);
+  assert.deepEqual(j.access_token, { groups: ['gw-access', 'gw-admin'], preferred_username: 'ada' });
+  assert.equal(j.id_token.preferred_username, 'ada');
+  assert.deepEqual((await consentSession(jwt(), GROUPS)).access_token, { groups: ['gw-access', 'gw-admin'] });
+  assert.deepEqual((await consentSession(opaque(), GROUPS, ['profile'])).access_token, {});
+});
+
+test('hook: a jwt refresh recomputes preferred_username from the live identity, so a rename shows at the next refresh', async () => {
+  serve(yaml({ oidc: JWT }));
+  const scopes = ['openid', 'groups', 'profile'];
+  const res = await hook({ grant: 'refresh_token', scopes, extra: { keep: 1, preferred_username: 'old.name' } });
+  assert.deepEqual(JSON.parse(res.body).session.access_token, { keep: 1, groups: ['gw-access', 'gw-admin'], preferred_username: 'ada' });
+  const renamed = identity({ id: 'sub-1', username: 'ada.renamed', email: 'a@x.test', displayName: 'Ada', metadataAdmin: { groups: GROUPS } });
+  const again = await hook({ grant: 'refresh_token', scopes, identityResult: renamed });
+  assert.equal(JSON.parse(again.body).session.access_token.preferred_username, 'ada.renamed');
+  const noProfile = await hook({ grant: 'refresh_token', extra: { preferred_username: 'old.name' } });
+  assert.equal('preferred_username' in JSON.parse(noProfile.body).session.access_token, false, 'a stale name is dropped when not recomputed');
+});
+
+test('hook: client_credentials carries no preferred_username, and a refresh with no served manifest is refused on a carried username', async () => {
+  serve(yaml({ oidc: JWT, grants: ['client_credentials'], consent: '  client_groups: [svc-a]\n' }));
+  const res = await hook({ grant: 'client_credentials', scopes: ['groups', 'profile'] });
+  assert.equal('preferred_username' in JSON.parse(res.body).session.access_token, false);
+  serve(yaml());
+  assert.equal((await hook({ grant: 'refresh_token', clientId: 'unknown', extra: { preferred_username: 'ada' } })).statusCode, 403);
 });

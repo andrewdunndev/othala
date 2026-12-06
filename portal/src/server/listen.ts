@@ -16,7 +16,7 @@ import { emailChangeVerdict, usernameChangeVerdict, PROFILE_UPDATE_UNAVAILABLE }
 import { HYDRA_ADMIN_URL, KRATOS_ADMIN_URL } from '../lib/constants';
 import type { Identity } from '../lib/types';
 import { upstream } from '../lib/oauth2-handlers';
-import { accessTokenGroups } from '../lib/claims';
+import { accessTokenGroups, accessTokenUsername } from '../lib/claims';
 import { isJwtClient } from '../lib/manifests';
 import { servingManifest } from '../lib/manifest-store';
 import { adminBindHost } from './startup-env';
@@ -374,20 +374,24 @@ export async function handleTokenHook(req: IncomingMessage, res: ServerResponse,
   }
   if (!live) return deny('no active session');
   // No manifest but a groups claim already on the session: the app is gone or quarantined, and its token must not be re-minted.
-  if (!manifest && body?.session?.extra && 'groups' in body.session.extra) return deny('groups claim on a client with no served manifest');
+  if (!manifest && body?.session?.extra && ('groups' in body.session.extra || 'preferred_username' in body.session.extra)) return deny('access-token claim on a client with no served manifest');
   if (!jwt) return allow();
-  // A jwt client's groups are recomputed from the live identity, so a removed group is gone at the next refresh.
-  let groups;
+  // A jwt client's groups and username are recomputed from the live identity, so a removed group or a renamed user is current at the next refresh.
+  let groups, username;
   try {
-    groups = accessTokenGroups(await client.getIdentityWithoutCredentials(sub), manifest, body.request.granted_scopes ?? []);
+    const scopes = body.request.granted_scopes ?? [];
+    const identity = await client.getIdentityWithoutCredentials(sub);
+    groups = accessTokenGroups(identity, manifest, scopes);
+    username = accessTokenUsername(identity, manifest, scopes);
   } catch (err) {
     return deny(`identity lookup failed: ${(err as Error)?.message ?? err}`);
   }
-  if (!groups) return allow();
-  // Hydra replaces the whole access-token and ID-token extra sets with a 200, so both are echoed back with only groups changed.
+  if (!groups && !username) return allow();
+  // Hydra replaces the whole access-token and ID-token extra sets with a 200, so both are echoed back with only the recomputed claims changed.
+  const { preferred_username: _stale, ...kept } = body.session.extra ?? {};
   return sendJson(res, 200, {
     session: {
-      access_token: { ...(body.session.extra ?? {}), groups },
+      access_token: { ...kept, ...(groups && { groups }), ...(username && { preferred_username: username }) },
       id_token: body.session.id_token?.id_token_claims?.ext ?? {},
     },
   });

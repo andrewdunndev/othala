@@ -201,6 +201,21 @@ export function accessTokenGroups(
   return boundGroups(identity, manifest);
 }
 
+/**
+ * The `preferred_username` claim of a jwt client's access token: the ID token's own value (`traits.username`, which only an
+ * admin can change), so a resource server can bind on it without decoding the ID token. Gated like the ID token's: the
+ * profile scope must be granted. Undefined for an opaque client, without that scope, or for an identity with no username.
+ */
+export function accessTokenUsername(
+  identity: Identity | null | undefined,
+  manifest: ClientManifest | undefined | null,
+  grantedScope: readonly string[],
+): string | undefined {
+  if (!isJwtClient(manifest) || !grantedScope.includes('profile')) return undefined;
+  const username = buildIDTokenClaims(identity).preferred_username;
+  return typeof username === 'string' ? username : undefined;
+}
+
 /** The ID-token claims for a consent; `sub` is Hydra's. Scope filtering runs last, so claim_emit cannot bypass it. */
 export function composeIDTokenClaims(
   identity: Identity | null | undefined,
