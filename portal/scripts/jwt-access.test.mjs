@@ -213,6 +213,9 @@ test('hook: a jwt refresh recomputes preferred_username from the live identity, 
   assert.equal(JSON.parse(again.body).session.access_token.preferred_username, 'ada.renamed');
   const noProfile = await hook({ grant: 'refresh_token', extra: { preferred_username: 'old.name' } });
   assert.equal('preferred_username' in JSON.parse(noProfile.body).session.access_token, false, 'a stale name is dropped when not recomputed');
+  const bare = await hook({ grant: 'refresh_token', scopes: ['openid'], extra: { keep: 1, preferred_username: 'old.name' } });
+  assert.equal(bare.statusCode, 200, 'nothing recomputed but a carried name: answer 200 so Hydra drops it');
+  assert.deepEqual(JSON.parse(bare.body).session.access_token, { keep: 1 });
 });
 
 test('hook: client_credentials carries no preferred_username, and a refresh with no served manifest is refused on a carried username', async () => {

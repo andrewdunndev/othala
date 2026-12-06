@@ -386,7 +386,8 @@ export async function handleTokenHook(req: IncomingMessage, res: ServerResponse,
   } catch (err) {
     return deny(`identity lookup failed: ${(err as Error)?.message ?? err}`);
   }
-  if (!groups && !username) return allow();
+  const staleName = !!body.session.extra && 'preferred_username' in body.session.extra;
+  if (!groups && !username && !staleName) return allow();
   // Hydra replaces the whole access-token and ID-token extra sets with a 200, so both are echoed back with only the recomputed claims changed.
   const { preferred_username: _stale, ...kept } = body.session.extra ?? {};
   return sendJson(res, 200, {
