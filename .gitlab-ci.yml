@@ -12,8 +12,8 @@
 
 default:
   interruptible: true
-  # the estate group runner (anvil, qemu executor); a job with its own tags keeps them. No job may run on the shared SaaS runners.
-  tags: [anvil, qemu]
+  # the estate group runner (QEMU executor); a job with its own tags keeps them. No job may run on the shared SaaS runners.
+  tags: [qemu]
 
 workflow:
   rules:
@@ -239,8 +239,8 @@ e2e:
   # One heavy job at a time on the shared runner (image builds share the group);
   # e2e-upgrade inherits this through `extends: e2e`.
   resource_group: heavy
-  # Real runner labels selecting the estate QEMU executor; a fork needs both.
-  tags: [anvil, qemu]
+  # Capability tag selecting the QEMU executor; no runner name is pinned.
+  tags: [qemu]
   needs:
     - build-othala
     # Pulled by compose.e2e.yml's playwright + dance-runner services.
