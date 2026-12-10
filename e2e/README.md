@@ -19,8 +19,7 @@ the specs and the product under test are the checked-out ones. To validate a pub
 
 ## CI
 
-The `e2e` job runs on a QEMU runner selected by the project CI/CD variable
-`E2E_RUNNER_TAG` (unprotected, unmasked, no default); set it to your runner's
-label or the job sits pending forever.
+The `e2e` job runs on any runner tagged `qemu` (the QEMU executor capability); a fork
+needs a runner with that tag or the job sits pending forever.
 
 On demand, from any branch: `glab ci run -b <branch> --variables RUN_E2E:1` runs the image builds, `e2e` and `e2e-upgrade`.

@@ -12,8 +12,8 @@
 
 default:
   interruptible: true
-  # the estate group runner, same tags as e2e (E2E_RUNNER_TAG is a project variable); a job with its own tags (e2e) keeps them. No job may run on the shared SaaS runners.
-  tags: ["$E2E_RUNNER_TAG", qemu]
+  # the estate group runner (QEMU executor); a job with its own tags keeps them. No job may run on the shared SaaS runners.
+  tags: [qemu]
 
 workflow:
   rules:
@@ -239,10 +239,8 @@ e2e:
   # One heavy job at a time on the shared runner (image builds share the group);
   # e2e-upgrade inherits this through `extends: e2e`.
   resource_group: heavy
-  # Real runner labels selecting the QEMU executor; a fork needs both. The first
-  # names one machine, so it is a project CI/CD variable with no default:
-  # tags: ignores ${VAR:-fallback} and a literal would put a host name here.
-  tags: ["$E2E_RUNNER_TAG", qemu]
+  # Capability tag selecting the QEMU executor; no runner name is pinned.
+  tags: [qemu]
   needs:
     - build-othala
     # Pulled by compose.e2e.yml's playwright + dance-runner services.
