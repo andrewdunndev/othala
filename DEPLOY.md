@@ -31,6 +31,8 @@ Three settings become commitments once anyone enrols a credential:
 Copy the example, then edit `othala.env`, the Caddyfile and `content/` (`apps/`, `groups.yaml`, optional
 `courier/<name>.gotmpl` replacing the shipped template of that name) before the rest runs:
 
+All mail is sent as `othala@<OTHALA_APEX>`; the relay account must be allowed to send as that address (on Fastmail, a sending identity), or the courier abandons mail with a 551.
+
 ```sh
 cp -r deploy/example /srv/othala && cd /srv/othala && cp othala.env.example othala.env
 IMAGE=registry.gitlab.com/dunn.dev/othala@sha256:<digest>   # the tag in compose.yml, plus its digest
@@ -39,8 +41,6 @@ echo 'OTHALA_SMTP_CONNECTION_URI=smtps://user:pass@smtp.example.org:465' >> secr
 docker run --rm --env-file othala.env --env-file secrets.env -v "$PWD/content:/etc/othala:ro,z" "$IMAGE" node dist/server/config.mjs check
 docker compose up -d
 ```
-
-All mail is sent as `othala@<OTHALA_APEX>`; the relay account must be allowed to send as that address (on Fastmail, a sending identity), or the courier abandons mail with a 551.
 
 For an OIDC app added later, copy only its `<CLIENT_ID>_CLIENT_SECRET` line from a new `gen-secrets` run.
 
