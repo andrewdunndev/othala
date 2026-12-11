@@ -45,7 +45,7 @@ services:
 
   # SMTP :1025 for Kratos and the portal, HTTP API :8025 for smoke.sh Section H and the specs.
   mailpit:
-    image: docker.io/axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    image: docker.io/axllent/mailpit:v1.35.0@sha256:e8e223dffcee725fc0e54371980e4c640a8994bcc38426a381f71988ef0749ec
     container_name: lab-mailpit
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
