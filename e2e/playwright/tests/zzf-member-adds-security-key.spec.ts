@@ -45,8 +45,10 @@ test.describe('ZZF — member adds a security key', () => {
     const page = await ctx.newPage();
     // Ory's webauthn.js alerts on a failed ceremony; an open dialog would hang the test.
     page.on('dialog', (d) => { void d.dismiss(); });
-    // A virtual WebAuthn environment with no authenticator: navigator.credentials.create rejects with NotAllowedError.
-    await (await ctx.newCDPSession(page)).send('WebAuthn.enable', { enableUI: false });
+    // The browser refuses the ceremony; a virtual key cannot decline, and with no key create() waits instead of rejecting.
+    await page.addInitScript(() => {
+      navigator.credentials.create = () => Promise.reject(new DOMException('refused', 'NotAllowedError'));
+    });
     await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
 
     await page.locator('.lbl-setup', { hasText: /Add (a|another) security key/ }).click();
