@@ -286,7 +286,7 @@ const lookupLabel: Record<string, string> = {
         {has('passkey') && (
           <div class="group">
             <h3>Passkeys <span class="badge">Recommended</span></h3>
-            <p>Sign in with your fingerprint, face or screen lock. Add one on each device you use.</p>
+            <p>Sign in with your fingerprint, face or screen lock. Add one on each device you use. Have a YubiKey or another hardware key? Add it under Security keys below.</p>
             <form method="POST" enctype="application/x-www-form-urlencoded" action={ui.action} class="settings-form wide">
               <input type="hidden" name="csrf_token" value={csrf} />
               <input type="hidden" name="method" value="passkey" />

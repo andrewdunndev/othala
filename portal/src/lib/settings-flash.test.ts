@@ -1,7 +1,7 @@
 // Invariant: the settings page's house-voice sentences cover every action it offers, and key and message helpers are exact.
 
 import { describe, it, expect } from 'vitest';
-import { FLASH, flashKey, groupKey, messageText, RENAME_ERRORS } from './settings-flash';
+import { FLASH, flashKey, groupKey, messageText, RENAME_ERRORS, webauthnFailure } from './settings-flash';
 
 describe('settings flash', () => {
   it('keys a method submit by its value and any other submit by its name', () => {
@@ -39,5 +39,17 @@ describe('recovery landing message', () => {
     const t = messageText({ id: 1060001, text: 'You successfully recovered your account. ... (e.g. social sign in) within the next 15.00 minutes.' });
     expect(t).toMatch(/passkey/i);
     expect(t).not.toMatch(/social|15\.00/);
+  });
+});
+
+describe('webauthnFailure', () => {
+  it('points a refused or cancelled ceremony at Security keys', () => {
+    expect(webauthnFailure('NotAllowedError')).toContain('Security keys');
+  });
+
+  it('names an already-registered key, a blocked origin, and falls back for anything else', () => {
+    expect(webauthnFailure('InvalidStateError')).toBe('That one is already added.');
+    expect(webauthnFailure('SecurityError')).toContain("won't allow");
+    expect(webauthnFailure('')).toContain('Something went wrong');
   });
 });
