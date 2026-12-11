@@ -8,6 +8,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Changed
+
+- All mail (Kratos courier and portal) is sent from `othala@<OTHALA_APEX>` instead of `noreply@<OTHALA_APEX>`. Permit that address on your SMTP relay (on Fastmail, a sending identity) or the courier abandons mail with a 551.
+
 ### Fixed
 
 - Settings: a failed passkey or security-key ceremony (cancelled, no suitable authenticator, already registered) now says so on the card, and the Passkeys card points hardware-key users (YubiKey and similar) to Security keys, since browsers offer only the device's built-in passkey store there.

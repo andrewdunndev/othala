@@ -156,7 +156,7 @@ test('a retired or unknown name fails check and render with its fix; other names
   const retired = { OTHALA_SITE_NAME: 'Retired Value', OTHALA_SMTP_FROM_ADDRESS: 'x@example.org', OTHALA_TYPO: 'typo-value' };
   const expected = [
     'OTHALA_SITE_NAME is retired: rename it OTHALA_INSTANCE_NAME',
-    'OTHALA_SMTP_FROM_ADDRESS is retired: delete it; mail comes from noreply@<OTHALA_APEX>',
+    'OTHALA_SMTP_FROM_ADDRESS is retired: delete it; mail comes from othala@<OTHALA_APEX>',
   ];
   const errors = check(root, CONTENT, { ...VALUES, ...retired });
   assert.deepEqual(errors.slice(0, 2), expected);
