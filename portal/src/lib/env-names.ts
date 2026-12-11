@@ -25,7 +25,7 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = Object.freeze({
   OTHALA_DEFAULT_SCHEMA_ID: 'delete it; the identity schema is fixed',
   OTHALA_WEBAUTHN_RP_ID: 'delete it; the WebAuthn RP id is OTHALA_APEX',
   OTHALA_WEBAUTHN_RP_ORIGINS: 'delete it; the WebAuthn origin is OTHALA_PUBLIC_URL',
-  OTHALA_SMTP_FROM_ADDRESS: 'delete it; mail comes from noreply@<OTHALA_APEX>',
+  OTHALA_SMTP_FROM_ADDRESS: 'delete it; mail comes from othala@<OTHALA_APEX>',
   OTHALA_SITE_NAME: 'rename it OTHALA_INSTANCE_NAME',
   OTHALA_ADMIN_CONTACT: 'delete it; the dashboard names no contact',
   OTHALA_DEFAULT_GROUP: 'delete it; the default group is fixed at everyone',

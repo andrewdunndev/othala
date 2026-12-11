@@ -55,8 +55,8 @@ export const smtpConnectionUri: string = requiredVar(
 // ── OTHALA_CONTACT_RECIPIENT ── where the contact/request form delivers; required in production.
 export const contactRecipient: string = requiredVar('OTHALA_CONTACT_RECIPIENT', 'admin@localhost');
 
-// From: address for portal mail; always noreply@<OTHALA_APEX>, matching the kratos.yml courier.
-export const smtpFromAddress: string = `noreply@${apex}`;
+// From: address for portal mail; always othala@<OTHALA_APEX>, matching the kratos.yml courier.
+export const smtpFromAddress: string = `othala@${apex}`;
 
 // ── Secrets ── read lazily so a missing one fails closed at use; production also requires both at load.
 /** The value of secret `name`, or undefined when unset or blank. */

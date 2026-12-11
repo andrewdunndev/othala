@@ -103,9 +103,9 @@ test('names outside the OTHALA_ prefix and the retired table are left alone', as
   await assert.doesNotReject(() => loadConfig({ ...PROD, UNRELATED_SETTING: '1', GRAFANA_CLIENT_SECRET: 'x' }));
 });
 
-test('smtpFromAddress: always noreply@<OTHALA_APEX>', async () => {
+test('smtpFromAddress: always othala@<OTHALA_APEX>', async () => {
   const { smtpFromAddress } = await loadConfig({ NODE_ENV: 'test', OTHALA_APEX: 'example.org' });
-  assert.equal(smtpFromAddress, 'noreply@example.org');
+  assert.equal(smtpFromAddress, 'othala@example.org');
 });
 
 test('secret: reads CSRF_SECRET and RECOVERY_GATE_SECRET lazily, undefined when blank', async () => {
