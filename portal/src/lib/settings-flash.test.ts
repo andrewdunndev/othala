@@ -44,7 +44,7 @@ describe('recovery landing message', () => {
 
 describe('webauthnFailure', () => {
   it('points a refused or cancelled ceremony at Security keys', () => {
-    expect(webauthnFailure('NotAllowedError')).toContain('Security keys');
+    expect(webauthnFailure('NotAllowedError')).toContain('plugged in');
   });
 
   it('names an already-registered key, a blocked origin, and falls back for anything else', () => {
