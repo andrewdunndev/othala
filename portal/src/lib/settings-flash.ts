@@ -18,13 +18,14 @@ export const FLASH: Record<string, string> = {
   lookup_secret_disable: 'Backup codes turned off.',
 };
 
+const WEBAUTHN_FAILURE = new Map([
+  ['NotAllowedError', 'Nothing was added: the prompt was closed, timed out, or this device or key could not do it. Check the key is plugged in, then try again.'],
+  ['InvalidStateError', 'That one is already added.'],
+  ['SecurityError', "This browser won't allow that from this address."],
+]);
+
 /** Why a passkey or security-key ceremony failed, by the DOMException name the browser rejected with. */
-export const webauthnFailure = (name: string): string =>
-  new Map([
-    ['NotAllowedError', 'Nothing was added: the prompt was closed, timed out, or this device or key could not do it. Check the key is plugged in, then try again.'],
-    ['InvalidStateError', 'That one is already added.'],
-    ['SecurityError', "This browser won't allow that from this address."],
-  ]).get(name) ?? 'Something went wrong adding that. Try again.';
+export const webauthnFailure = (name: string): string => WEBAUTHN_FAILURE.get(name) ?? 'Something went wrong adding that. Try again.';
 
 /** Removals after which a lost device may still be signed in somewhere: the saved line offers to sign out everywhere. */
 export const LOST_KEYS = new Set(['passkey_remove', 'webauthn_remove', 'totp_unlink']);

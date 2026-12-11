@@ -31,4 +31,32 @@ test.describe('ZZF — member adds a security key', () => {
 
     await expect(page.locator('[data-credential="webauthn"]'), 'the security key is listed').toHaveCount(1, { timeout: 15_000 });
   });
+
+  test('ZZF2 — a ceremony the browser refuses says so on the Security keys card', async ({ ctx, baseURL, kratosAdminURL }) => {
+    const suffix = `${Date.now()}`;
+    const seeded = await createIdentityWithPassword({
+      email: `seckeyfail.${suffix}@othala.test`,
+      username: `seckeyfail.${suffix}`,
+      displayName: 'Security Key Failure Member',
+      groups: [],
+      kratosAdminURL,
+    });
+    await loginViaJsonApi(ctx, { identifier: seeded.email, password: TEST_PASSWORD }, baseURL);
+    const page = await ctx.newPage();
+    // Ory's webauthn.js alerts on a failed ceremony; an open dialog would hang the test.
+    page.on('dialog', (d) => { void d.dismiss(); });
+    // A virtual WebAuthn environment with no authenticator: navigator.credentials.create rejects with NotAllowedError.
+    await (await ctx.newCDPSession(page)).send('WebAuthn.enable', { enableUI: false });
+    await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
+
+    await page.locator('.lbl-setup', { hasText: /Add (a|another) security key/ }).click();
+    await page.locator('input[name="webauthn_register_displayname"]').fill('ZZF2 key');
+    await page.waitForFunction(() => typeof (window as unknown as Record<string, unknown>).oryWebAuthnRegistration === 'function');
+    const trigger = page.locator('button[name="webauthn_register_trigger"]').first();
+    await trigger.click();
+
+    const flash = page.locator('[data-card]').filter({ has: trigger }).locator('[data-flash]');
+    await expect(flash.locator('.notice-danger'), 'the failure is said on the card that asked').toContainText('Nothing was added');
+    await expect(page.locator('[data-credential="webauthn"]'), 'no key was added').toHaveCount(0);
+  });
 });
