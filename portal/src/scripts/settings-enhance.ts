@@ -6,7 +6,7 @@
 //   - anything else scrolls back to the card that was edited.
 // The passkey and security-key ceremonies end in the script's own form.submit(), a native navigation, so they take the
 // same path. A response that is not this page (a re-sign-in) navigates for real.
-import { FLASH, LOST_KEYS, flashKey } from '../lib/settings-flash';
+import { FLASH, LOST_KEYS, flashKey, webauthnFailure } from '../lib/settings-flash';
 
 const KEY = 'othala:settings-edit';
 const cardOf = (el: EventTarget | null) => (el instanceof Element ? el.closest<HTMLElement>('[data-card]') : null);
@@ -23,6 +23,22 @@ const take = (): { card: string; action: string } | null => {
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 };
+
+// Ory's scripts only console.error (passkey) or alert (security key) a failed ceremony; say it on the card, then rethrow.
+let trigger: Element | null = null;
+const create = navigator.credentials?.create.bind(navigator.credentials);
+if (create) {
+  navigator.credentials.create = (options) => create(options).catch((err: unknown) => {
+    const slot = (trigger ? cardOf(trigger) : null)?.querySelector<HTMLElement>('[data-flash]') ?? document.querySelector<HTMLElement>('[data-flash]');
+    const note = document.createElement('div');
+    note.className = 'notice notice-danger';
+    note.textContent = webauthnFailure(err instanceof DOMException ? err.name : '');
+    slot?.replaceChildren(note);
+    slot?.focus({ preventScroll: true });
+    slot?.scrollIntoView({ block: 'center' });
+    throw err;
+  });
+}
 
 const lostLink = () => {
   const a = document.createElement('a');
@@ -199,7 +215,7 @@ document.addEventListener('click', (e) => {
   }
 
   const t = el?.closest<HTMLButtonElement>('button[onclick]') ?? null;
-  if (t) remember(t, flashKey(t.name, t.value));
+  if (t) { trigger = t; remember(t, flashKey(t.name, t.value)); }
 }, true);
 // Opening a rename puts the cursor in the name, so typing starts at once.
 document.addEventListener('change', (e) => {

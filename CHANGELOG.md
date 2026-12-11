@@ -6,6 +6,12 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The git tag is the authoritative version; `portal/package.json` mirrors it.
 
+## [Unreleased]
+
+### Fixed
+
+- Settings: a failed passkey or security-key ceremony (cancelled, no suitable authenticator, already registered) now says so on the card, and the Passkeys card points hardware-key users (YubiKey and similar) to Security keys, since browsers offer only the device's built-in passkey store there.
+
 ## [0.22.0] - 2026-12-06
 
 ### Added
