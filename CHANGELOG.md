@@ -6,6 +6,14 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The git tag is the authoritative version; `portal/package.json` mirrors it.
 
+## [0.23.1] - 2026-12-10
+
+The first published release carrying 0.23.0's changes: the 0.23.0 tag pipeline failed on a test before publishing a release.
+
+### Fixed
+
+- e2e ZZF2 refuses the security-key ceremony in the page, instead of waiting on an absent virtual key.
+
 ## [0.23.0] - 2026-12-10
 
 ### Changed
