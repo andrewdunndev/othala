@@ -52,5 +52,8 @@
   },
   "optionalDependencies": {
     "@rollup/rollup-darwin-arm64": "^4.62.2"
+  },
+  "overrides": {
+    "css-what": "^8.1.0"
   }
 }
