@@ -14,7 +14,7 @@
     "tough-cookie": "^6.0.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@types/node": "24.19.5",
     "@types/tough-cookie": "4.0.5"
   }
