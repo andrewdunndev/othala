@@ -6,6 +6,12 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The git tag is the authoritative version; `portal/package.json` mirrors it.
 
+## [Unreleased]
+
+### Added
+
+- CI boots the server with production dependencies only, as the image ships it, and requests routes that load its runtime packages (`check-boot`, `just boot`).
+
 ## [0.23.1] - 2026-12-10
 
 The first published release carrying 0.23.0's changes: the 0.23.0 tag pipeline failed on a test before publishing a release.

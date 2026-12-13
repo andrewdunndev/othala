@@ -75,6 +75,7 @@ preflight *args:
     step purity 'just purity'
     step check-portal 'just check'
     step verify-othala 'just build'
+    step check-boot 'just boot'
     # CI runs e2e only on tags and schedules, and this zone may have no podman: an MR's e2e is then UNPROVEN, never silently passed
     unproven=""
     if touches '^(portal/|e2e/|deploy/|kratos/|hydra/)'; then
@@ -91,6 +92,18 @@ preflight *args:
 # production bundle
 build:
     cd portal && npm run build
+
+# build as portal/Containerfile does, keep only what its runtime stage copies, boot that and request it (stubbed Ory, e2e fixtures)
+boot: node-guard
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # outside the repo, so no node_modules above the tree can stand in for a package it lacks
+    t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+    mkdir "$t/build" "$t/app"
+    tar -C portal --exclude=node_modules --exclude=dist --exclude=.astro --exclude='.env*' -cf - . | tar -C "$t/build" -xf -
+    (cd "$t/build" && npm ci --include=dev --ignore-scripts && npm run build && npm prune --omit=dev)
+    mv "$t/build/dist" "$t/build/node_modules" "$t/build/package.json" "$t/app/"
+    node scripts/boot-built.mjs "$t/app"
 
 # UI iteration without the full stack
 dev:

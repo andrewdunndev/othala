@@ -41,7 +41,7 @@ corpus is the same locally and in CI. Each check is a row in a data table with
 an embedded canary; a check that scans nothing or whose pattern misses its
 canary is an error, never a pass.
 
-`check-purity` runs on every pipeline. `check-portal` runs on every MR, on tags and on web/api runs. e2e and
+`check-purity` runs on every pipeline. `check-portal` and `check-boot` run on every MR, on tags and on web/api runs. e2e and
 `e2e-upgrade` are not MR gates: they run on tags, the nightly schedule, or on demand with `RUN_E2E=1`. A push to main
 runs `check-purity` and the catalog's component jobs, and none of the heavy chain. `just preflight` and `CI.md` are the
 authority on which job runs when.
@@ -82,6 +82,7 @@ just setup    # once: npm ci in portal, e2e and site
 just test     # vitest: portal/src/**/*.test.ts + portal/scripts/*.test.mjs
 just check    # the CI check-portal sequence: astro check, tsc over e2e and site, vitest, manifest lint, YAML parse
 just build    # production bundle
+just boot     # boot the server with production dependencies only and request it
 just dev      # UI iteration without the full stack; dev-only CONTENT_DIR and OTHALA_DEV_MOCK_GROUPS (.env.example)
 just purity   # the purity gate, then bash -n over tracked shell scripts
 just e2e      # build both images from the working tree, then run deploy/example under the e2e overlay
