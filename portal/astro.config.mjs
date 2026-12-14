@@ -1,6 +1,5 @@
 import { defineConfig } from 'astro/config';
 import node from '@astrojs/node';
-import tailwindcss from '@tailwindcss/vite';
 
 // Astro 6: Node standalone SSR — the portal ships as a container that serves
 // itself, with no separate web server in front of the Node process.
@@ -60,8 +59,5 @@ export default defineConfig({
     // checkOrigin meaningful behind a trustProxy reverse proxy WITHOUT baking
     // any host into the image.
     allowedDomains,
-  },
-  vite: {
-    plugins: [tailwindcss()],
   },
 });
