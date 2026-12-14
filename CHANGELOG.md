@@ -8,6 +8,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Security
+
+- `/_image` answers 404 for every request. No page uses `astro:assets`, and the stock endpoint loaded sharp for any unauthenticated request (500 here) and served SVG as `text/html` or `text/javascript` for `f=html` and `f=js`. The server bundle no longer contains sharp (`just boot` asserts both).
+
 ### Added
 
 - CI boots the server with production dependencies only, as the image ships it, and requests routes that load its runtime packages (`check-boot`, `just boot`).

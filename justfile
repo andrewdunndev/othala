@@ -97,6 +97,8 @@ boot: node-guard
     tar -C portal --exclude=node_modules --exclude=dist --exclude=.astro --exclude='.env*' -cf - . | tar -C "$t/build" -xf -
     (cd "$t/build" && npm ci --include=dev --ignore-scripts && npm run build && npm prune --omit=dev)
     mv "$t/build/dist" "$t/build/node_modules" "$t/build/package.json" "$t/app/"
+    # no image endpoint, so no sharp in the server bundle
+    if grep -rq sharp "$t/app/dist/server"; then echo 'boot: FAIL sharp is in dist/server' >&2; exit 1; fi
     node scripts/boot-built.mjs "$t/app"
 
 # UI iteration without the full stack
