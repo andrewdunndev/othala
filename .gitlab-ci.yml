@@ -230,6 +230,14 @@ check-portal:
   script:
     - just check
 
+# check-boot: a runtime package missing from the pruned tree passes the build and the tests, and fails only when run.
+check-boot:
+  stage: verify
+  image: registry.gitlab.com/dunn.dev/pipeline/ci:4.18.1@sha256:8e824b7c9a3db6eb13b4daa067a8132e35e523495a1629c3a5a309ab6b16e093
+  rules: !reference [check-portal, rules]
+  script:
+    - just boot
+
 # e2e: QEMU-runner harness, the release gate (e2e/README.md). validate.sh
 # generates secrets, brings up the compose stack, waits for health, runs smoke.sh.
 # AUTH_REGISTRY is the registry root; AUTH_VERSION is the tag or short sha, so

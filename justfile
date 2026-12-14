@@ -35,7 +35,7 @@ check: node-guard
     cd portal && npm run lint:manifests
     node scripts/check-yaml.mjs
 
-# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. Arguments `full=1` forces e2e whatever the diff. `e2e=0` defers e2e to the schedule or tag pipeline (the PASS line then says e2e is UNPROVEN). The cap defaults to VITEST_MAX_WORKERS=2 and can be set in the environment. Heavy steps stop when ~ has under 80G free. Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
+# everything an MR pipeline runs, here first: CI is the replay of a passing preflight (CI.md). Steps tee into ~/log/preflight-<shortsha>.log, which starts with the HEAD sha and ends with `PREFLIGHT PASS <sha>` only if every step passed. Arguments `full=1` forces e2e whatever the diff. `e2e=0` defers e2e to the schedule or tag pipeline (the PASS line then says e2e is UNPROVEN). The cap defaults to VITEST_MAX_WORKERS=2 and can be set in the environment. Every recipe CI calls on a merge request or push must be reachable from here (scripts/check-ci-parity.sh, run by `just purity`), so a step added to a job is added below.
 preflight *args:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -69,6 +69,7 @@ preflight *args:
     step purity 'just purity'
     step check-portal 'just check'
     step verify-othala 'just build'
+    step check-boot 'just boot'
     # CI runs e2e only on tags and schedules, and this zone may have no podman: an MR's e2e is then UNPROVEN, never silently passed
     unproven=""
     if touches '^(portal/|e2e/|deploy/|kratos/|hydra/)'; then
@@ -85,6 +86,18 @@ preflight *args:
 # production bundle
 build:
     cd portal && npm run build
+
+# build as portal/Containerfile does, keep only what its runtime stage copies, boot that and request it (stubbed Ory, e2e fixtures)
+boot: node-guard
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # outside the repo, so no node_modules above the tree can stand in for a package it lacks
+    t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+    mkdir "$t/build" "$t/app"
+    tar -C portal --exclude=node_modules --exclude=dist --exclude=.astro --exclude='.env*' -cf - . | tar -C "$t/build" -xf -
+    (cd "$t/build" && npm ci --include=dev --ignore-scripts && npm run build && npm prune --omit=dev)
+    mv "$t/build/dist" "$t/build/node_modules" "$t/build/package.json" "$t/app/"
+    node scripts/boot-built.mjs "$t/app"
 
 # UI iteration without the full stack
 dev:
