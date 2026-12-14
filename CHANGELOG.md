@@ -14,10 +14,12 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Changed
 
+- Portal tracing no longer uses `@opentelemetry/sdk-node`: `otel.mjs` wires the `sdk-trace` TracerProvider, `registerInstrumentations`, an AsyncLocalStorage context manager and the W3C trace-context and baggage propagator directly, with the same HTTP instrumentation, sampler and OTLP exporter. `@opentelemetry/context-async-hooks`, `core` and `instrumentation` become direct dependencies; production installs 45 fewer packages. Exported spans now carry only `service.name` and `deployment.environment` as resource attributes (they carried 17, adding host, process and OS attributes). The startup log line says HTTP/JSON, which is what the exporter sends, not HTTP/protobuf.
 - portal and site resolve `css-what` to `^8.1.0` through an npm override (dependency hygiene). Drop the override once svgo declares `css-what` `^8` and `css-select` `^7` (svgo upstream issue 2349).
 
 ### Fixed
 
+- The portal exits on SIGTERM and SIGINT (status 128 plus the signal) after flushing its last spans, waiting at most 3 seconds when the collector is dead or stalled. It used to swallow the signal and keep running until the container runtime killed it.
 - Unit tests kept beside pages are no longer built as routes: their names now start with `_`, which Astro leaves out of routing, so the server build no longer carries them or vitest.
 
 ## [0.23.1] - 2026-12-10
