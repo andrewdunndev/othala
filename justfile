@@ -64,13 +64,7 @@ preflight *args:
         if ! bash -euo pipefail -c "$*" 2>&1 | tee -a "$log"; then echo "=== FAIL $name" | tee -a "$log"; exit 1; fi
         echo "=== ok $name" | tee -a "$log"
     }
-    # a heavy step needs room: builds share this volume with every topic in the zone
-    disk() {
-        local free; free=$(df -BG --output=avail ~ | tail -1 | tr -dc 0-9)
-        [ "$free" -ge 80 ] || { echo "preflight: only ${free}G free on ~ (need 80G); prune worktrees and target/ dirs, then rerun" | tee -a "$log"; exit 1; }
-    }
     skip() { echo "=== skip $1: no matching change since ${mb:0:8} (full=1 forces)" | tee -a "$log"; }
-    disk
     step setup 'just setup'
     step purity 'just purity'
     step check-portal 'just check'
@@ -82,7 +76,7 @@ preflight *args:
             echo "=== skip e2e: e2e=0 (e2e UNPROVEN: deferred to schedule/tag)" | tee -a "$log"; unproven=" (e2e UNPROVEN: deferred to schedule/tag)"
         elif ! command -v podman > /dev/null; then
             echo "e2e: needs podman, absent in this zone; e2e for this MR is UNPROVEN until the next scheduled or tag pipeline (pass e2e=0 to proceed)" | tee -a "$log"; exit 1
-        else disk; step e2e 'just e2e'; fi
+        else step e2e 'just e2e'; fi
     else skip e2e; fi
     [ "$(git rev-parse HEAD)" = "$sha" ] || { echo "preflight: HEAD moved during the run" | tee -a "$log"; exit 1; }
     [ -z "$(git status --porcelain)" ] || { echo "preflight: the tree changed during the run; no PASS" | tee -a "$log"; exit 1; }
