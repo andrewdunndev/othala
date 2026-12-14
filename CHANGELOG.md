@@ -16,6 +16,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 - portal and site resolve `css-what` to `^8.1.0` through an npm override (dependency hygiene). Drop the override once svgo declares `css-what` `^8` and `css-select` `^7` (svgo upstream issue 2349).
 
+### Fixed
+
+- Unit tests kept beside pages are no longer built as routes: their names now start with `_`, which Astro leaves out of routing, so the server build no longer carries them or vitest.
+
 ## [0.23.1] - 2026-12-10
 
 The first published release carrying 0.23.0's changes: the 0.23.0 tag pipeline failed on a test before publishing a release.

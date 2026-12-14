@@ -1,4 +1,4 @@
-// Invariant: the public mux never exposes admin-listener endpoints (POST or GET).
+// Invariants: the public mux never exposes admin-listener endpoints (POST or GET), and no test file under src/pages/ is a route.
 
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
@@ -53,6 +53,13 @@ test('no src/pages/ file resolves to an admin-listener-only route (GET or POST)'
       'an admin-listener handler on the public port): ' +
       offenders.join(', '),
   );
+});
+
+test('every test file under src/pages/ is excluded from routing', () => {
+  const tests = walk(pagesDir).map((f) => relative(pagesDir, f)).filter((f) => /\.(test|spec)\.[cm]?[jt]s$/.test(f));
+  assert.ok(tests.length > 0, 'expected to find test files under src/pages/');
+  // Astro builds a route from every file here unless a path segment starts with "_".
+  assert.deepEqual(tests.filter((f) => !f.split(sep).some((s) => s.startsWith('_'))), []);
 });
 
 test('the route-mapping helper actually maps the dangerous filenames', () => {
