@@ -15,6 +15,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 ### Changed
 
 - portal and site resolve `css-what` to `^8.1.0` through an npm override (dependency hygiene). Drop the override once svgo declares `css-what` `^8` and `css-select` `^7` (svgo upstream issue 2349).
+- The site no longer depends on `typescript`: `just check` type-checks it with the portal's `tsc`, so the site install drops one package (about 24 MB) and the site build is unchanged (dependency hygiene).
 
 ### Fixed
 
