@@ -12,6 +12,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 - CI boots the server with production dependencies only, as the image ships it, and requests routes that load its runtime packages (`check-boot`, `just boot`).
 
+### Changed
+
+- portal and site resolve `css-what` to `^8.1.0` through an npm override (dependency hygiene). Drop the override once svgo declares `css-what` `^8` and `css-select` `^7` (svgo upstream issue 2349).
+
 ## [0.23.1] - 2026-12-10
 
 The first published release carrying 0.23.0's changes: the 0.23.0 tag pipeline failed on a test before publishing a release.
