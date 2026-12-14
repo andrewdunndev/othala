@@ -1,10 +1,9 @@
 // ZF — an app's groups claim carries only the groups its manifest binds plus its role's claim_emit.
 
-import { decodeJwt } from 'jose';
 import { test, expect, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI, KRATOS_ADMIN_URL } from '../fixtures';
 import { createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
 import { loginViaJsonApi } from '../actions/login';
-import { requireEnv, walk } from '../actions/oidc';
+import { decodeJwt, requireEnv, walk } from '../actions/oidc';
 
 test('ZF — groups claim omits identity groups and groups no grafana binding names', async ({ browser, baseURL, hydraPublicURL }) => {
   const secret = requireEnv('GRAFANA_CLIENT_SECRET');

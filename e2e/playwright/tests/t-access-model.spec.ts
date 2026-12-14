@@ -3,8 +3,7 @@
 import { test, expect, adminAal2Context, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
 import { loginViaJsonApi } from '../actions/login';
 import { createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
-import { requireEnv } from '../actions/oidc';
-import { decodeJwt } from 'jose';
+import { decodeJwt, requireEnv } from '../actions/oidc';
 import type { BrowserContext } from 'playwright-core';
 
 interface AuthorizeOutcome {
