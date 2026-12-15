@@ -2,7 +2,7 @@
 //
 // Runs in the `dance-runner` compose oneshot service (playwright image, profile oneshot): smoke.sh's run_dance
 // substitutes the placeholders below with sed and pipes the result to node on stdin. npm deps (@ory/client-fetch,
-// tough-cookie, fetch-cookie, jose) come from e2e/package.json.
+// @playwright/test) come from e2e/package.json.
 //
 // Placeholders: __SUBJECT__ (identity id), __GRAFANA_SECRET__, __SCOPE__, __EMAIL__ and __PASSWORD__ (Kratos sign-in for
 // a credentialed subject), __PNG_B64__ (picture mode: the avatar is stored on SUBJECT and the profile checks run),
@@ -12,9 +12,7 @@
 // `EXC ...`.
 
 import { OAuth2Api, Configuration } from '@ory/client-fetch';
-import { CookieJar } from 'tough-cookie';
-import makeFetchCookie from 'fetch-cookie';
-import { decodeJwt } from 'jose';
+import { request } from '@playwright/test';
 import { createHash } from 'node:crypto';
 
 const HP = process.env.EDGE_URL ?? 'https://auth.othala.test';
@@ -38,14 +36,13 @@ const PASSWORD = '__PASSWORD__';
 const REFRESH_TOKEN = '__REFRESH_TOKEN__';
 
 // Hydra's CSRF cookies are Secure, so every hop goes through the https edge.
-const jar = new CookieJar();
-// Hydra sets CSRF cookies on the OAuth2 flow that must survive the login/consent redirect chain.
-const fetchWithCookies = makeFetchCookie(fetch, jar);
+// Hydra sets CSRF cookies on the OAuth2 flow that must survive the login/consent redirect chain; the context keeps them.
+const http = await request.newContext({ maxRedirects: 0 });
 
 // Hydra admin API client for the login accept call.
 const hydraAdmin = new OAuth2Api(new Configuration({ basePath: HA }));
 
-const loc = (r) => r.headers.get('location');
+const loc = (r) => r.headers().location;
 
 async function pictureChecks(claims, accessToken) {
   const url = HP + '/avatar/' + SUBJECT + '/' + PICTURE_SHA.slice(0, 16);
@@ -79,14 +76,13 @@ async function storeAvatar() {
 }
 
 async function kratosLogin() {
-  const flow = await (await fetchWithCookies(HP + '/self-service/login/browser', { headers: { Accept: 'application/json' } })).json();
+  const flow = await (await http.get(HP + '/self-service/login/browser', { headers: { Accept: 'application/json' } })).json();
   const csrf = (flow.ui?.nodes ?? []).find((n) => n.attributes?.name === 'csrf_token')?.attributes?.value ?? '';
-  const res = await fetchWithCookies(flow.ui.action, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ method: 'password', identifier: EMAIL, password: PASSWORD, csrf_token: csrf }),
+  const res = await http.post(flow.ui.action, {
+    headers: { Accept: 'application/json' },
+    data: { method: 'password', identifier: EMAIL, password: PASSWORD, csrf_token: csrf },
   });
-  return res.ok;
+  return res.ok();
 }
 
 async function refreshOnly() {
@@ -116,10 +112,10 @@ async function refreshOnly() {
       '&redirect_uri=' + encodeURIComponent(REDIRECT) +
       '&state=dancestate01&nonce=dancenonce01';
 
-    let r1 = await fetchWithCookies(authUrl, { redirect: 'manual' });
+    let r1 = await http.get(authUrl);
     const l1 = loc(r1);
     if (!l1) {
-      console.log('STEP1 no location status=' + r1.status + ' body=' + (await r1.text()).slice(0, 200));
+      console.log('STEP1 no location status=' + r1.status() + ' body=' + (await r1.text()).slice(0, 200));
       return;
     }
     const loginChallenge = new URL(l1, HP).searchParams.get('login_challenge');
@@ -142,20 +138,20 @@ async function refreshOnly() {
     }
 
     // ── Step 3: follow redirect_to → Hydra issues consent_challenge ───────────
-    let r3 = await fetchWithCookies(redirectTo, { redirect: 'manual' });
+    let r3 = await http.get(redirectTo);
     const l3 = loc(r3);
     const consentChallenge = l3 ? new URL(l3, HP).searchParams.get('consent_challenge') : null;
     if (!consentChallenge) {
-      console.log('STEP3 no consent_challenge status=' + r3.status + ' loc=' + l3);
+      console.log('STEP3 no consent_challenge status=' + r3.status() + ' loc=' + l3);
       return;
     }
 
     // ── Step 4: drive the APP consent handler (re-gates + composes claims) ────
     const consentHandlerUrl = HP + '/oauth2/consent?consent_challenge=' + consentChallenge;
-    let r4 = await fetchWithCookies(consentHandlerUrl, { redirect: 'manual' });
+    let r4 = await http.get(consentHandlerUrl);
     const l4 = loc(r4);
     if (!l4) {
-      console.log('STEP4 consent no location status=' + r4.status + ' body=' + (await r4.text()).slice(0, 200));
+      console.log('STEP4 consent no location status=' + r4.status() + ' body=' + (await r4.text()).slice(0, 200));
       return;
     }
     const u4 = new URL(l4, HP);
@@ -165,10 +161,10 @@ async function refreshOnly() {
     }
 
     // ── Step 5: follow consent verifier → Hydra issues the auth code ──────────
-    let r5 = await fetchWithCookies(l4, { redirect: 'manual' });
+    let r5 = await http.get(l4);
     const l5 = loc(r5);
     if (!l5) {
-      console.log('STEP5 no location status=' + r5.status + ' body=' + (await r5.text()).slice(0, 200));
+      console.log('STEP5 no location status=' + r5.status() + ' body=' + (await r5.text()).slice(0, 200));
       return;
     }
     const u5 = new URL(l5, HP);
@@ -198,8 +194,8 @@ async function refreshOnly() {
       return;
     }
 
-    // ── Step 7: decode id_token with jose ─────────────────────────────────────
-    const claims = decodeJwt(tok.id_token);
+    // ── Step 7: decode the id_token payload (the dance never verifies signatures) ─
+    const claims = JSON.parse(Buffer.from(tok.id_token.split('.')[1], 'base64url').toString());
 
     // ── Step 8: introspect access_token (active=true + sub match) ─────────────
     const introspectResp = await fetch(HA + '/admin/oauth2/introspect', {
@@ -228,5 +224,7 @@ async function refreshOnly() {
     }));
   } catch (e) {
     console.log('EXC ' + e.message);
+  } finally {
+    await http.dispose();
   }
 })();

@@ -8,14 +8,10 @@
     "test:headed": "playwright test --headed"
   },
   "dependencies": {
-    "@ory/client-fetch": "^1.22.0",
-    "fetch-cookie": "^3.1.0",
-    "jose": "^6.0.0",
-    "tough-cookie": "^6.0.0"
+    "@ory/client-fetch": "^1.22.0"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
-    "@types/node": "24.19.5",
-    "@types/tough-cookie": "4.0.5"
+    "@types/node": "24.19.5"
   }
 }

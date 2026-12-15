@@ -1,9 +1,9 @@
 // ZZE — a jwt client's access token is a signed JWT whose groups claim is exactly the groups its manifest binds and whose preferred_username is the user's, recomputed
 // at every refresh; an opaque client's token stays opaque. Hydra nests custom access-token claims under `ext`.
 
-import { decodeJwt } from 'jose';
 import { test, expect, KRATOS_ADMIN_URL } from '../fixtures';
 import { createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
+import { decodeJwt } from '../actions/oidc';
 import { adminApi } from '../actions/kratos-admin';
 import { loginViaJsonApi } from '../actions/login';
 import { authorizeOffline, GRAFANA_APP, tokenGrant, type GrantApp } from '../actions/grants';
