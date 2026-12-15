@@ -2,7 +2,7 @@
 // ADMIN (4431 on PORTAL_ADMIN_BIND_HOST, default 127.0.0.1 outside production): its own mux for /healthz, /readyz, the seven Kratos webhooks
 // (recovery-gate, login-code-gate, profile-gate, second-factor-gate, profile-sessions, passkey-prune, revoke-grants) and Hydra's token-hook; never delegates to Astro. Also runs the grant sweep timer.
 // RECOVERY_GATE_SECRET guards the webhooks: constant-time compare, fail-closed when unset.
-// Bundled by build:listener from boot.ts; run with `node ./dist/server/listen.mjs` after `npm run build`.
+// An entry of build:server (from boot.ts); run with `node ./dist/server/listen.mjs` after `npm run build`.
 // boot.ts checks the env before importing this module, which loads lib/config.ts and throws on the first missing var.
 
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
@@ -522,7 +522,7 @@ export async function serve(): Promise<void> {
 
   // In-process OIDC client reconciler, started after both listeners are bound so a slow Hydra never delays boot.
   // Boot retries with capped backoff until Hydra answers while the portal serves; SIGHUP drops the manifest cache and
-  // reconciles again. It stays its own bundle (build:registrar) because it loads config.ts.
+  // reconciles again. It stays its own entry (build:server) because it loads config.ts.
   const registrar = await import('./registrar.mjs');
   setRegistrarProbe(registrar.lastReconcileOk);
   registrar.reconcileOnBoot().catch((e: unknown) => console.error('[portal] boot reconcile error', e));

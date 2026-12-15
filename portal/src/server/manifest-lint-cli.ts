@@ -1,7 +1,7 @@
 // Manifest lint CLI: lints every apps/*.yaml under the content root in the first argument (or CONTENT_DIR), prints
 // findings, exits 1 on a parse, validation or BLOCK error, 2 when no directory or manifests are found.
 //   node dist/server/manifest-lint.mjs [<content-dir>]
-// Built by `npm run build:manifest-lint` (esbuild, same shape as registrar). `config.mjs check` covers the whole tree.
+// An entry of `npm run build:server` (esbuild). `config.mjs check` covers the whole tree.
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
