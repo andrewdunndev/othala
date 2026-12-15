@@ -100,23 +100,24 @@ for (const [method, url, status, text] of requests) {
     failures.push(`${label}: ${e.message}`);
   }
 }
-// A client with no cookie jar is sent into the login flow at most once, then lands on an error page: the stubbed Kratos
-// refuses every flow fetch, and Kratos itself (not served here) would answer the first hop with a fresh flow id.
-{
+// A client with no cookie jar is sent into a flow at most once, then lands on an error page: the stubbed Kratos refuses
+// every flow fetch, and Kratos itself (not served here) would answer the first hop with a fresh flow id. Recovery is
+// what crawlers index, so it is walked as well as login.
+for (const flow of ['login', 'recovery']) {
   const seen = [];
-  let path = '/auth/login';
+  let path = `/auth/${flow}`;
   let last;
   for (let hop = 0; hop < 8; hop++) {
     seen.push(path);
-    if (path.startsWith('/self-service/login/browser')) { path = '/auth/login?flow=00000000-0000-4000-8000-0000000000f1'; continue; }
+    if (path.startsWith(`/self-service/${flow}/browser`)) { path = `/auth/${flow}?flow=00000000-0000-4000-8000-0000000000f1`; continue; }
     last = await fetch(`http://127.0.0.1:8080${path}`, { redirect: 'manual', signal: AbortSignal.timeout(30_000) });
     if (!last.headers.has('location')) break;
     path = last.headers.get('location');
   }
-  const into = seen.filter((p) => p.startsWith('/self-service/login/browser')).length;
-  if (into > 1) failures.push(`cookieless login: sent into the flow ${into} times: ${seen.join(' -> ')}`);
-  else if (last?.status !== 410) failures.push(`cookieless login: ended at ${last?.status} after ${seen.join(' -> ')}, expected a 410 error page`);
-  else console.log(`boot: ok cookieless login, ${into} redirect into the flow, then 410`);
+  const into = seen.filter((p) => p.startsWith(`/self-service/${flow}/browser`)).length;
+  if (into > 1) failures.push(`cookieless ${flow}: sent into the flow ${into} times: ${seen.join(' -> ')}`);
+  else if (last?.status !== 410) failures.push(`cookieless ${flow}: ended at ${last?.status} after ${seen.join(' -> ')}, expected a 410 error page`);
+  else console.log(`boot: ok cookieless ${flow}, ${into} redirect into the flow, then 410`);
 }
 server.kill('SIGKILL');
 if (failures.length || missing().length) fail(`requests\n${failures.join('\n')}\nserver log:\n${report()}`);

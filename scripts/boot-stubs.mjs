@@ -25,7 +25,7 @@ const answer = (req) => {
     return req.headers.get('cookie') ? Response.json({ id: identity.id, active: true, identity }) : Response.json({}, { status: 401 });
   }
   // a flow fetch without the anti-CSRF cookie is Kratos's documented security_csrf_violation 403
-  if (host === 'kratos:4433' && pathname === '/self-service/login/flows') {
+  if (host === 'kratos:4433' && /^\/self-service\/(login|recovery|verification)\/flows$/.test(pathname)) {
     return Response.json({ error: { id: 'security_csrf_violation', code: 403 } }, { status: 403 });
   }
   if (pathname === `/admin/identities/${identity.id}`) return Response.json(identity);
