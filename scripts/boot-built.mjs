@@ -72,6 +72,8 @@ const signedIn = { cookie: 'boot=1' };
 const requests = [
   ['GET', 'http://127.0.0.1:4431/healthz', 200, '"ok"'],
   ['GET', 'http://127.0.0.1:8080/', 200, 'Grafana'],
+  // crawlers must not index the sign-in and recovery pages; the file is static, so no gate redirects it
+  ['GET', 'http://127.0.0.1:8080/robots.txt', 200, 'Disallow: /'],
   ['GET', 'http://127.0.0.1:8080/apps/grafana', 200, '<code>role_attribute_path</code>'],
   ['GET', 'http://127.0.0.1:8080/requirements/tailscale', 200, 'href="https://apps.apple.com/app/id1470499037"'],
   // an empty body is refused before any mail is sent; answering at all loads the mailer
