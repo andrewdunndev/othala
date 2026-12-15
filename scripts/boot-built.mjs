@@ -75,6 +75,8 @@ const requests = [
   // crawlers must not index the sign-in and recovery pages; the file is static, so no gate redirects it
   ['GET', 'http://127.0.0.1:8080/robots.txt', 200, 'Disallow: /'],
   ['GET', 'http://127.0.0.1:8080/apps/grafana', 200, '<code>role_attribute_path</code>'],
+  // statuspage and tailscale render their guides through isomorphic-dompurify and jsdom, the one package kept out of the bundle
+  ['GET', 'http://127.0.0.1:8080/apps/statuspage', 200, '<code>auth_kind: external</code>'],
   ['GET', 'http://127.0.0.1:8080/requirements/tailscale', 200, 'href="https://apps.apple.com/app/id1470499037"'],
   // an empty body is refused before any mail is sent; answering at all loads the mailer
   ['POST', 'http://127.0.0.1:8080/api/request', 400, '"ok":false'],

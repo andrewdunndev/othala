@@ -54,6 +54,12 @@ export default defineConfig({
   // flood of large POST bodies cannot exhaust heap before rate-limiting fires.
   adapter: node({ mode: 'standalone', trustProxy: true, bodySizeLimit: 262144 }),
   integrations: [],
+  // The build bundles every dependency into dist/, so the image prunes to the one package that cannot be bundled:
+  // jsdom, which isomorphic-dompurify loads, reads its own xhr-sync-worker.js from disk at run time. `astro dev` and
+  // the tests' dev server keep node_modules external: Vite cannot inline CommonJS ones there.
+  vite: {
+    plugins: [{ name: 'bundle-server', config: (_, { command }) => (command === 'build' ? { ssr: { noExternal: true, external: ['isomorphic-dompurify'] } } : {}) }],
+  },
   image: { endpoint: { route: '/_image', entrypoint: './src/server/no-image-endpoint.ts' } },
   security: {
     // Host-agnostic wildcard — see the allowedDomains comment above. Keeps
