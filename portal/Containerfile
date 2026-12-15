@@ -1,7 +1,7 @@
 # othala-portal: Astro Node SSR.
 #
-# Build on UBI 10 nodejs-24 (with npm), run on ci-runtime-node's
-# nodejs-24-minimal. Deployment content is mounted at runtime, not built in; the
+# Build on UBI 10 nodejs-26 (with npm), run on ci-runtime-node's
+# nodejs-26-minimal. Deployment content is mounted at runtime, not built in; the
 # Ory policy is built in and rendered by dist/server/config.mjs.
 #
 # Build from the repo root:
@@ -11,8 +11,8 @@
 #     dunn.dev/othala-portal:lab
 
 # ----- Stage 1: build -----
-# UBI 10 nodejs-24: the runtime image is -minimal and has no npm.
-FROM registry.access.redhat.com/ubi10/nodejs-24:10.3@sha256:132d8f4deac50c0e1dedcca3b3fcf8b60e573779befa05bc098e16dd5116c7a3 AS build
+# UBI 10 nodejs-26: the runtime image is -minimal and has no npm.
+FROM registry.access.redhat.com/ubi10/nodejs-26:10.3@sha256:187066f24696ec65f66074be4074b92f67da09cec3d50f62066340e2a467d12b AS build
 
 WORKDIR /src
 USER root
@@ -34,7 +34,7 @@ RUN mkdir -p /out/othala/kratos /out/othala/hydra /out/othala/caddy \
 # Literal pin, not an ARG: the container-publishing standard reads the
 # ci-runtime-* reference off this line. It moves with the pipeline component
 # pins in .gitlab-ci.yml, since old catalog tags are garbage-collected.
-FROM registry.gitlab.com/dunn.dev/pipeline/ci-runtime-node:4.18.1@sha256:1d52eb3b11c0656e32b9f52dba4926a76126762fd699e0d6864265325a440e8b
+FROM registry.gitlab.com/dunn.dev/pipeline/ci-runtime-node:4.20.0@sha256:58c92c6c2178891367d3b39ee866e0369654d2b4a59eeeb4c84de2ce71ee3c99
 
 WORKDIR /app
 
