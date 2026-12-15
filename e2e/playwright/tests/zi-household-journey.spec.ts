@@ -2,6 +2,7 @@
 // person redeems the link and code, enrols a passkey and an authenticator app, then signs in to an OIDC app
 // and a forward_auth app. Only the e2e admin's own sign-in is seeded through the API.
 
+import type { Page } from '@playwright/test';
 import { test, expect, adminAal2Context, computeTotp, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
 import { createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
 import { requireEnv, walk } from '../actions/oidc';
@@ -96,17 +97,14 @@ test('ZI1 — admin adds a person; they redeem, enrol a passkey and TOTP, and si
   await expect(loginBtn, 'ZI1: passkey sign-in button').toBeVisible({ timeout: 10_000 });
   await page.waitForFunction(hasWindowFn, 'oryPasskeyLogin');
   await loginBtn.click();
-  // A passkey sign-in alone satisfies the step-up (gate.ts satisfiesAdminStepUp): no authenticator code is asked.
-  await page.waitForURL((u) => u.pathname === '/', { timeout: 15_000 });
-  await expect(page.locator('#totp-code'), 'ZI1: a passkey sign-in asks for no second step').toHaveCount(0);
-  expect((await getSession(ctx, baseURL!))?.authenticator_assurance_level, 'ZI1: the passkey session is aal1').toBe('aal1');
+  await answerSecondStepAtDag(page, secret);
 
   const authorize =
     `${baseURL}/oauth2/auth?client_id=${GRAFANA_CLIENT_ID}&response_type=code` +
     `&scope=${encodeURIComponent('openid email groups')}` +
     `&redirect_uri=${encodeURIComponent(GRAFANA_REDIRECT_URI)}` +
     `&state=zi-household-state&nonce=zi-household-nonce`;
-  // Hand-walked: the app host does not resolve in the browser, and the passkey session needs no second step.
+  // Hand-walked: the app host does not resolve in the browser, and the second step was answered at the dag.
   const chain = await walk(ctx, baseURL!, authorize, (loc) => loc.origin === APP_ORIGIN);
   const code2 = chain.at(-1)?.searchParams.get('code');
   expect(code2, `ZI1: the OIDC app receives a code, hops ${chain.join(' > ')}`).toBeTruthy();
@@ -149,3 +147,12 @@ test('ZI1 — admin adds a person; they redeem, enrol a passkey and TOTP, and si
     `proxywatch-stub id=${session!.identity.id} user=${person.username} spoof= cookie=`,
   );
 });
+
+/** The dag sign-in asks the enrolled second factor; answer it in the page and land on the dashboard. */
+async function answerSecondStepAtDag(page: Page, secret: string): Promise<void> {
+  const form = page.locator('form:has(#totp-code)');
+  await expect(form, 'ZI1: the dag sign-in offers the authenticator code').toBeVisible({ timeout: 15_000 });
+  await form.locator('#totp-code').fill(await computeTotp(secret));
+  await form.locator('button[type="submit"]').click();
+  await page.waitForURL((u) => u.pathname === '/', { timeout: 15_000 });
+}

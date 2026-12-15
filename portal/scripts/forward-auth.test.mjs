@@ -351,6 +351,11 @@ const withMethod = (method) => {
   return { ...w, body: { ...w.body, authentication_methods: [{ method, aal: 'aal1' }] } };
 };
 
+test('aal1 passkey session, non-admin identity holding totp → 401 (the passkey exemption is admin-only)', async () => {
+  installFetch({ whoami: withMethod('passkey'), identity: inGroupWith('password', 'totp') });
+  assert.equal((await GET(ctx('access-proxywatch'))).status, 401);
+});
+
 for (const [method, status] of [['passkey', 200], ['password', 401], ['webauthn', 401]]) {
   test(`aal1 ${method} session, admin-marked identity holding totp → ${status}`, async () => {
     const base = inGroupWith('password', 'totp');

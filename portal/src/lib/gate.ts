@@ -91,27 +91,29 @@ export function holdsElevatedRole(identity: Identity | null | undefined, manifes
 }
 
 /**
- * The one test of whether a session has met the step-up, for OIDC login, forward-auth and the login redirect: aal2, or
- * a passkey sign-in alone (isPasskeySignIn: the current session's aal1 methods are all `passkey`). A deliberate departure
- * from Kratos, which rates a passkey aal1 (ory/kratos PR 3853): the operator ruled a passkey is enough for an admin, so
- * no TOTP follows it. `webauthn` (a security key as a second step), password and emailed code never qualify here.
- * Kratos 26.2 hardcodes passkey user verification to `preferred` with no config key, and a session does not record it.
+ * Whether the current session meets an ADMIN's step-up on its own: a passkey sign-in alone (isPasskeySignIn, aal1).
+ * A deliberate departure from Kratos, which rates a passkey aal1 (ory/kratos PR 3853): the operator ruled a passkey is
+ * enough for an admin, so no TOTP follows it, at OIDC login and forward-auth. `webauthn` (a security key as a second
+ * step), password and emailed code never qualify. Kratos 26.2 hardcodes passkey user verification to `preferred` with no
+ * config key and a session does not record it: operator 12-14 accepted that risk.
  */
 export function satisfiesAdminStepUp(session: SessionFacts | null | undefined): boolean {
-  return session?.authenticator_assurance_level === 'aal2' || (session?.authenticator_assurance_level === 'aal1' && isPasskeySignIn(session));
+  return session?.authenticator_assurance_level === 'aal1' && isPasskeySignIn(session);
 }
 
 /**
- * Step-up unless satisfiesAdminStepUp (a missing AAL counts as below aal2): the identity holds a second factor, the admin
- * marker, or a role above an app's entry role. The identity must come from the admin API (getIdentity).
+ * Step-up below aal2 (a missing AAL counts as below): the identity holds a second factor, the admin marker, or a role
+ * above an app's entry role. An admin-marked identity is exempt when satisfiesAdminStepUp; every other reason is not.
+ * The identity must come from the admin API (getIdentity).
  */
 export function needsStepUp(
   session: SessionFacts | null | undefined,
   identity: Identity | null | undefined,
   manifests?: ClientManifest[],
 ): boolean {
-  if (satisfiesAdminStepUp(session)) return false;
+  if (session?.authenticator_assurance_level === 'aal2') return false;
   const facts = parseIdentity(identity);
+  if (facts.isAdmin && satisfiesAdminStepUp(session)) return false;
   return facts.isAdmin || facts.hasSecondFactor || holdsElevatedRole(identity, manifests);
 }
 
@@ -159,6 +161,9 @@ export function decideAccess(
   const gate =
     'group' in target ? enforceGroupGate(identity, target.group) : enforceAccessGate(identity, target.app);
   if (!gate.allowed) return { deny: gate.reason ?? '' };
+  if ('app' in target && target.app?.skipStepUp && session?.authenticator_assurance_level === 'aal1' && isPasskeySignIn(session)) {
+    return { allow: true };
+  }
   return needsStepUp(session, identity, manifests) ? { stepUp: true } : { allow: true };
 }
 
