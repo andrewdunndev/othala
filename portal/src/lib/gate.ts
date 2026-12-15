@@ -91,22 +91,35 @@ export function holdsElevatedRole(identity: Identity | null | undefined, manifes
 }
 
 /**
+ * Whether the current session meets an ADMIN's step-up on its own: a passkey sign-in alone (isPasskeySignIn, aal1).
+ * A deliberate departure from Kratos, which rates a passkey aal1 (ory/kratos PR 3853): the operator ruled a passkey is
+ * enough for an admin, so no TOTP follows it, at OIDC login and forward-auth. `webauthn` (a security key as a second
+ * step), password and emailed code never qualify. Kratos 26.2 hardcodes passkey user verification to `preferred` with no
+ * config key and a session does not record it: operator 12-14 accepted that risk.
+ */
+export function satisfiesAdminStepUp(session: SessionFacts | null | undefined): boolean {
+  return session?.authenticator_assurance_level === 'aal1' && isPasskeySignIn(session);
+}
+
+/**
  * Step-up below aal2 (a missing AAL counts as below): the identity holds a second factor, the admin marker, or a role
- * above an app's entry role. The identity must come from the admin API (getIdentity).
+ * above an app's entry role. An admin-marked identity is exempt when satisfiesAdminStepUp, unless it also holds an elevated role.
+ * The identity must come from the admin API (getIdentity).
  */
 export function needsStepUp(
-  session: Pick<Session, 'authenticator_assurance_level'> | null | undefined,
+  session: SessionFacts | null | undefined,
   identity: Identity | null | undefined,
   manifests?: ClientManifest[],
 ): boolean {
   if (session?.authenticator_assurance_level === 'aal2') return false;
   const facts = parseIdentity(identity);
+  if (facts.isAdmin && satisfiesAdminStepUp(session)) return holdsElevatedRole(identity, manifests);
   return facts.isAdmin || facts.hasSecondFactor || holdsElevatedRole(identity, manifests);
 }
 
 /** The front-door ask: step-up, only for an identity that can answer it. */
 export function stepUpAtLanding(
-  session: Pick<Session, 'authenticator_assurance_level'> | null | undefined,
+  session: SessionFacts | null | undefined,
   identity: Identity | null | undefined,
   manifests?: ClientManifest[],
 ): boolean {

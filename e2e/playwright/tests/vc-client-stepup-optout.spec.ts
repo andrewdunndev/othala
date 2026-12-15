@@ -1,6 +1,6 @@
-// VC — a client with consent.skip_step_up takes a passkey-only aal1 session, an admin-marked member included, and asks a
-// password-only one for TOTP; the admin pages, forward-auth and every unflagged client keep asking for aal2; the tile opens
-// presentation.launch_url.
+// VC — a client with consent.skip_step_up takes a passkey-only aal1 session of a non-admin TOTP holder and asks a
+// password-only one for TOTP; the admin pages, forward-auth and every unflagged client keep asking that passkey session for
+// aal2 (an admin's passkey session is the one exception: VB1); the tile opens presentation.launch_url.
 
 import type { Page } from '@playwright/test';
 import { test, expect, enrollTotpSecret, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
@@ -39,7 +39,7 @@ async function seed(slug: string, kratosAdminURL: string, isAdmin: boolean): Pro
   return email;
 }
 
-test('VC1-VC4 — an admin-marked member with a passkey and TOTP signs in to the opted-out client on the passkey alone', async ({
+test('VC1-VC4 — a non-admin member with a passkey and TOTP signs in to the opted-out client on the passkey alone', async ({
   baseURL,
   kratosAdminURL,
   page,
@@ -48,7 +48,7 @@ test('VC1-VC4 — an admin-marked member with a passkey and TOTP signs in to the
   test.setTimeout(120_000);
   expect(virtualAuthenticator.authenticatorId, 'VC: virtual authenticator is attached').toBeTruthy();
   const ctx = page.context();
-  const email = await seed('vc1.admin', kratosAdminURL, true);
+  const email = await seed('vc1.member', kratosAdminURL, false);
   await loginViaJsonApi(ctx, { identifier: email, password: TEST_PASSWORD }, baseURL!);
   await registerPasskey(page, baseURL!);
   await enrollTotpSecret(ctx, baseURL!);
