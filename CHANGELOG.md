@@ -21,6 +21,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 - Portal tracing no longer uses `@opentelemetry/sdk-node`: `otel.mjs` wires the `sdk-trace` TracerProvider, `registerInstrumentations`, an AsyncLocalStorage context manager and the W3C trace-context and baggage propagator directly, with the same HTTP instrumentation, sampler and OTLP exporter. `@opentelemetry/context-async-hooks`, `core` and `instrumentation` become direct dependencies; production installs 45 fewer packages. Exported spans now carry only `service.name` and `deployment.environment` as resource attributes (they carried 17, adding host, process and OS attributes). The startup log line says HTTP/JSON, which is what the exporter sends, not HTTP/protobuf.
 - portal and site resolve `css-what` to `^8.1.0` through an npm override (dependency hygiene). Drop the override once svgo declares `css-what` `^8` and `css-select` `^7` (svgo upstream issue 2349).
 
+### Removed
+
+- The portal no longer depends on `tailwindcss`, `@tailwindcss/vite` or the darwin-only `@rollup/rollup-darwin-arm64`: nothing used them, the built CSS is byte-identical, and the production install drops 21 packages. `@dunn.dev/reference` is a devDependency, since only the build reads it. `just purity` fails if Tailwind returns to `portal/`.
+
 ### Fixed
 
 - The portal exits on SIGTERM and SIGINT (status 128 plus the signal) after flushing its last spans, waiting at most 3 seconds when the collector is dead or stalled. It used to swallow the signal and keep running until the container runtime killed it.

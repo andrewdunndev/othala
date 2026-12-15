@@ -168,6 +168,8 @@ row "no-private-stack-apps" 18 \
     "$(printf '%s\n' "photos live in $(jn Imm ich)" "$(jn Jelly fin) uses the code path" "the $(jn cin ema) tile is gated" "$(jn Vault warden) issues the client" "$(jn Navi drome) streams over forward-auth" "$(jn Son arr) polls the indexer" "$(jn Rad arr) polls the same one" "$(jn Mea lie) holds the recipes" "$(jn Open ' ' WebUI) proxies the model" "$(jn Lite LLM) fronts the inference" "granted entry via access-$(jn lar der)" "the tile binds $(jn ke ep)-access for entry" "reachable once the identity holds access-$(jn ob serve)" "the manifest grants access-$(jn tu ne) to members" "the client resolves $(jn va ult)-access from the group map" "the manifest binds access-$(jn for ge) for entry" "the tile carries $(jn gat her)-access as its binding" "the identity already holds access-$(jn mem ory)")" \
     .
 row "no-dunn-dev-in-e2e-manifests" 1 'dunn\.dev' '  redirect_uri: https://app.dunn.dev/callback' 'e2e/content/'
+# The portal ships hand-written reference CSS only: no Tailwind dependency, plugin or directive (package.json, lockfile, config, src).
+row "no-tailwind-in-portal" 1 '[Tt]ailwind' 'import tailwindcss from "@tailwindcss/vite"' portal/
 
 # Vendored-citation: no LINE NUMBER may cite a byte-vendored file (rots under
 # any upstream bump) anywhere in the tree — pathspec "." reaches this file

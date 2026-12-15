@@ -22,7 +22,6 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.0.0",
-    "@dunn.dev/reference": "^0.15.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.2",
     "@opentelemetry/core": "^3.1.2",
@@ -33,17 +32,16 @@
     "@opentelemetry/sdk-trace": "^3.1.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "@ory/client-fetch": "^1.22.37",
-    "@tailwindcss/vite": "^4.2.4",
     "ajv": "^8.20.0",
     "astro": "^7.0.0",
     "isomorphic-dompurify": "^4.0.0",
     "marked": "^18.0.4",
     "nodemailer": "^10.0.0",
-    "tailwindcss": "^4.2.4",
     "yaml": "^2.6.1"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@dunn.dev/reference": "^0.15.0",
     "@types/node": "24.19.5",
     "@types/nodemailer": "8.0.2",
     "esbuild": "0.28.2",
@@ -51,9 +49,6 @@
     "tsx": "4.23.16",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
-  },
-  "optionalDependencies": {
-    "@rollup/rollup-darwin-arm64": "^4.62.2"
   },
   "overrides": {
     "css-what": "^8.1.0"
