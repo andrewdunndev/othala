@@ -16,6 +16,9 @@ export async function walk(ctx: BrowserContext, baseURL: string, start: string, 
   throw new Error(`redirect chain did not settle in 12 hops (last: ${url})`);
 }
 
+/** A JWT's payload claims. The specs only read claims; nothing here verifies a signature. */
+export const decodeJwt = (jwt: string): Record<string, any> => JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
+
 /** The named environment variable; throws when it is unset or empty. */
 export function requireEnv(name: string): string {
   const value = process.env[name];

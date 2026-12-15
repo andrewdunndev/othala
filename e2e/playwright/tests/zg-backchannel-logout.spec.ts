@@ -2,12 +2,11 @@
 
 import { createServer } from 'node:http';
 import type { BrowserContext, Page } from '@playwright/test';
-import { decodeJwt } from 'jose';
 import { test, expect, adminAal2Context, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI, KRATOS_ADMIN_URL } from '../fixtures';
 import { createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
 import { loginViaJsonApi } from '../actions/login';
 import { hasSession } from '../actions/session';
-import { requireEnv, walk } from '../actions/oidc';
+import { decodeJwt, requireEnv, walk } from '../actions/oidc';
 
 function seed(tag: string, isAdmin = false) {
   const name = `${tag}.${isAdmin ? 'admin' : 'member'}.${Date.now()}`;
