@@ -15,6 +15,15 @@ node-guard:
     have=$(node -p 'process.versions.node.split(".")[0]')
     [ "$want" = "$have" ] || { echo "node $have is running, mise.toml pins $want"; exit 1; }
 
+# record the Node major each pipeline image of a catalog tag ships (needs network and podman; ci-pins.test.mjs grades the pins against portal/scripts/ci-image-node.json)
+pipeline-node tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for i in ci ci-runtime-node; do
+      printf '%s: ' "$i"
+      podman run --rm --entrypoint node "registry.gitlab.com/dunn.dev/pipeline/$i:{{tag}}" -p 'process.versions.node.split(".")[0]'
+    done
+
 # first-time install: the three npm trees, lockfile-exact, no install scripts
 setup: node-guard
     npm ci --include=dev --ignore-scripts --prefix portal

@@ -1,5 +1,6 @@
 // Invariants: the reference-check job runs a tagged reference, never a moving branch, since it executes with CI tokens;
-// each toolchain version stated in more than one file agrees across them.
+// each toolchain version stated in more than one file agrees across them, including the Node major the pinned
+// pipeline images ship (recorded per catalog tag in ci-image-node.json, so the check needs no network).
 
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
@@ -33,6 +34,21 @@ test('the node major in mise.toml is the one the image, engines and @types/node 
   for (const tree of ['portal', 'e2e', 'site']) {
     assert.equal(major(JSON.parse(read(`${tree}/package.json`)).devDependencies['@types/node']), mise, `${tree} @types/node`);
   }
+});
+
+test('every pinned pipeline image ships the Node major mise.toml states', () => {
+  const mise = Number(read('mise.toml').match(/^node = "(\d+)/m)[1]);
+  const recorded = JSON.parse(read('portal/scripts/ci-image-node.json'));
+  const refs = [...(read('.gitlab-ci.yml') + read('portal/Containerfile')).matchAll(/pipeline\/(ci|ci-runtime-node):(\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}/g)];
+  assert.ok(refs.length > 0, 'a pipeline image is pinned');
+  for (const [, image, tag] of refs) {
+    const have = recorded[tag]?.[image];
+    assert.ok(have !== undefined, `pipeline/${image}:${tag} has no entry in ci-image-node.json; record it with: just pipeline-node ${tag}`);
+    assert.equal(have, mise, `pipeline/${image}:${tag} ships node ${have}, mise.toml pins ${mise}`);
+  }
+  const components = [...read('.gitlab-ci.yml').matchAll(/component: gitlab\.com\/dunn\.dev\/pipeline\/[a-z-]+@(\S+)/g)].map((m) => m[1]);
+  const imageTags = new Set(refs.map((m) => m[2]));
+  for (const tag of components) assert.ok(imageTags.has(tag), `component tag ${tag} differs from the pinned image tags ${[...imageTags]}`);
 });
 
 test('the Playwright npm package and the e2e-tester base image are one version', () => {
