@@ -4,10 +4,14 @@
 // set; service name, environment and sampling are fixed.
 // A telemetry failure must never take down the IdP: the bootstrap is try/catch-wrapped and logs one stderr line.
 
-import { NodeSDK } from '@opentelemetry/sdk-node';
+import { constants } from 'node:os';
+import { context, propagation, trace } from '@opentelemetry/api';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
+import { CompositePropagator, W3CBaggagePropagator, W3CTraceContextPropagator } from '@opentelemetry/core';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
+import { registerInstrumentations } from '@opentelemetry/instrumentation';
+import { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler, TracerProvider } from '@opentelemetry/sdk-trace';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 
@@ -158,8 +162,11 @@ export function otlpTracesUrl(env = process.env) {
   return endpoint ? `http://${endpoint}/v1/traces` : null;
 }
 
-/** Start the OTel Node SDK iff OTHALA_OTLP_ENDPOINT is set; returns the SDK, or null when disabled or init failed. Never throws. */
-export function startTelemetry(env = process.env) {
+// Longest a termination signal waits for the final batch to flush before the process exits anyway.
+const SHUTDOWN_BOUND_MS = 3000;
+
+/** Start tracing iff OTHALA_OTLP_ENDPOINT is set; returns the TracerProvider, or null when disabled or init failed. `exporter` replaces the OTLP exporter (tests). Never throws. */
+export function startTelemetry(env = process.env, exporter = null) {
   const url = otlpTracesUrl(env);
   if (!url) {
     log('disabled (OTHALA_OTLP_ENDPOINT unset) — no spans exported');
@@ -172,14 +179,24 @@ export function startTelemetry(env = process.env) {
       'deployment.environment': 'production',
     });
 
-    const traceExporter = new OTLPTraceExporter({ url });
+    const traceExporter = exporter ?? new OTLPTraceExporter({ url });
 
     // Batch, then redact: every exported span is scrubbed and admin spans never leave the process.
     const spanProcessor = new RedactingSpanProcessor(new BatchSpanProcessor({ exporter: traceExporter }));
 
-    const sdk = new NodeSDK({
+    const provider = new TracerProvider({
       resource,
       spanProcessors: [spanProcessor],
+      sampler: new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(SAMPLING_RATIO) }),
+    });
+    trace.setGlobalTracerProvider(provider);
+    // Without these two, every request is a lone root span: no parent across async hops, no inbound traceparent.
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    propagation.setGlobalPropagator(
+      new CompositePropagator({ propagators: [new W3CTraceContextPropagator(), new W3CBaggagePropagator()] }),
+    );
+    registerInstrumentations({
+      tracerProvider: provider,
       // HTTP instrumentation only: getNodeAutoInstrumentations() would pull in body-capturing ones.
       instrumentations: [
         new HttpInstrumentation({
@@ -191,20 +208,19 @@ export function startTelemetry(env = process.env) {
           },
         }),
       ],
-      sampler: new ParentBasedSampler({ root: new TraceIdRatioBasedSampler(SAMPLING_RATIO) }),
     });
+    log(`enabled — service=${SERVICE_NAME} url=${url} (HTTP/JSON, redaction on)`);
 
-    sdk.start();
-    log(`enabled — service=${SERVICE_NAME} url=${url} (HTTP/protobuf, redaction on)`);
-
-    // Flush the final batch on shutdown, best-effort.
-    const shutdown = () => {
-      sdk.shutdown().catch(() => {});
+    // Flush the final batch, then exit; the timer bounds a dead or stalled collector. Exit status is 128 + signal.
+    const terminate = (signal) => {
+      const exit = () => process.exit(128 + constants.signals[signal]);
+      setTimeout(exit, SHUTDOWN_BOUND_MS).unref();
+      provider.shutdown().then(exit, exit);
     };
-    process.once('SIGTERM', shutdown);
-    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', terminate);
+    process.once('SIGINT', terminate);
 
-    return sdk;
+    return provider;
   } catch (err) {
     // Non-fatal: log one line and continue without tracing.
     log(`init failed, continuing without telemetry: ${err?.message ?? err}`);
