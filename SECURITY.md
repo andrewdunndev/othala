@@ -150,7 +150,7 @@ Each names its enforcer and the test that fails if it stops working.
 - **A picture is public to anyone holding its URL.** `/avatar/<id>/<hash>` is served
   without a session because apps fetch it themselves; the URL needs the identity id
   and a prefix of the content hash; a new picture is a new URL and the old one stops serving.
-- **A client with `skip_step_up` accepts a passkey alone, admins included.** Only a session whose aal1 sign-in methods are all `passkey` qualifies; password and emailed-code sessions step up. A stolen passkey-signed aal1 session reaches those apps, and any in-app admin role they map, for the session lifespan; portal admin, settings, device grants, forward-auth and other clients still require aal2.
+- **A passkey alone satisfies the step-up, admins included, at app sign-in and forward-auth.** Only a session whose aal1 sign-in methods are all `passkey` qualifies (`satisfiesAdminStepUp`); password, emailed-code and `webauthn` sessions step up. This departs from Kratos, which rates a passkey aal1. A stolen passkey-signed aal1 session reaches those apps, their in-app admin roles and forward-auth groups for the session lifespan; portal admin, settings and device grants still require aal2. Kratos 26.2 fixes passkey user verification at `preferred` with no config key and does not record it in the session, so a passkey used without user verification still qualifies.
 - **Sessions slide while used, and `whoami` answers at the first assurance level**
   (`kratos/kratos.yml`, `session`). Each landing visit or app sign-in pushes expiry to 90 days, up to 365 days
   after the last real sign-in, so a stolen cookie lives as long as anyone uses it and, with `skip_step_up`,

@@ -1674,7 +1674,7 @@ const optedOut = (name) => ({ ...loadManifest(name), skipStepUp: true });
 
 for (const skip of [false, true]) {
   const branch = skip ? 'skip' : 'fresh';
-  test(`login (${branch}) accepts an aal1 session with a second factor for an opted-out client, acr aal1`, async () => {
+  test(`login (${branch}) accepts an aal1 passkey session with a second factor, acr aal1`, async () => {
     const { api, calls } = stubOAuth2(skip ? {} : { getOAuth2LoginRequest: async () => oauth2LoginRequest() });
     const res = await handleLogin(new Request('https://x/oauth2/login?login_challenge=lc'), {
       oauth2: api,
@@ -1687,12 +1687,24 @@ for (const skip of [false, true]) {
     assert.equal(calls.acceptLoginBody.acr, 'aal1');
   });
 
-  test(`login (${branch}) still steps the same session up for a client without the flag`, async () => {
+  test(`login (${branch}) accepts the same passkey session for a client without the flag`, async () => {
+    const { api, calls } = stubOAuth2(skip ? {} : { getOAuth2LoginRequest: async () => oauth2LoginRequest() });
+    const res = await handleLogin(new Request('https://x/oauth2/login?login_challenge=lc'), {
+      oauth2: api,
+      getIdentity: async () => activeMember({ metadata_admin: { groups: ['grafana-access'], admin: true }, credentials: withCredentials(activeMember(), 'passkey', 'totp').credentials }),
+      getSession: async () => session('aal1', ['passkey'], { identity: whoamiIdentity(activeMember()) }),
+      manifest: () => loadManifest('grafana'),
+    });
+    assert.equal(res.headers.get('location'), 'https://sso.othala.test/after-login');
+    assert.equal(calls.acceptLogin, 1);
+  });
+
+  test(`login (${branch}) steps a webauthn-only aal1 session up (a security key is not a passkey sign-in)`, async () => {
     const { api, calls } = stubOAuth2(skip ? {} : { getOAuth2LoginRequest: async () => oauth2LoginRequest() });
     const res = await handleLogin(new Request('https://x/oauth2/login?login_challenge=lc'), {
       oauth2: api,
       getIdentity: async () => activeMember({ credentials: withCredentials(activeMember(), 'passkey', 'totp').credentials }),
-      getSession: defaultSession(),
+      getSession: async () => session('aal1', ['webauthn'], { identity: whoamiIdentity(activeMember()) }),
       manifest: () => loadManifest('grafana'),
     });
     assert.equal(new URL(res.headers.get('location'), 'https://sso.othala.test').searchParams.get('aal'), 'aal2');

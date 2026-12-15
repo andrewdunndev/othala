@@ -1,5 +1,6 @@
-// VB — the second step is asked at the dag sign-in: a TOTP holder answers once there and no app asks again; a
-// member with no second factor is never asked; the "lost your second step" contact link stays reachable.
+// VB — a passkey sign-in alone satisfies the step-up (gate.ts satisfiesAdminStepUp), an admin with TOTP included, so no app
+// asks; a password sign-in of the same admin is still asked for TOTP once, at the dag; a member with no second factor is
+// never asked; the "lost your second step" contact link stays reachable.
 
 import type { BrowserContext, Page } from '@playwright/test';
 import { test, expect, enrollTotpSecret, computeTotp, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
@@ -50,7 +51,7 @@ async function seed(slug: string, kratosAdminURL: string, isAdmin: boolean): Pro
   return { email };
 }
 
-test('VB1 — an admin with a passkey and TOTP is asked once at the dag sign-in, then no app asks', async ({
+test('VB1 — an admin with a passkey and TOTP signs in by passkey with no second step; a password sign-in is still asked', async ({
   baseURL,
   kratosAdminURL,
   page,
@@ -65,25 +66,30 @@ test('VB1 — an admin with a passkey and TOTP is asked once at the dag sign-in,
   const secret = await enrollTotpSecret(ctx, baseURL!);
   await ctx.clearCookies();
 
-  await page.goto(`${baseURL}/auth/login`, { waitUntil: 'networkidle' });
-  const loginBtn = page.locator('button[name="passkey_login_trigger"]').first();
-  await expect(loginBtn, 'VB1: passkey sign-in button').toBeVisible({ timeout: 10_000 });
-  await page.waitForFunction(hasWindowFn, 'oryPasskeyLogin');
-  await loginBtn.click();
-  const code = page.locator('#totp-code');
-  await expect(code, 'VB1: the dag sign-in asks for the second step').toBeVisible({ timeout: 15_000 });
-  await expect(page).toHaveURL(/\/auth\/login\?flow=/);
-  expect((await getSession(ctx, baseURL!))?.authenticator_assurance_level, 'VB1: aal1 until answered').toBe('aal1');
-
-  await code.fill(await computeTotp(secret));
-  await page.locator('form:has(#totp-code) button[type="submit"]').click();
+  // Passkey: lands with no TOTP form, aal1, and neither the app sign-in nor forward-auth asks.
+  const asks = recordAsks(page);
+  await passkeySignIn(page, `${baseURL}/auth/login`);
   await page.waitForURL((u) => u.pathname === '/', { timeout: 15_000 });
-  await expect(page.locator('#greeting'), 'VB1: lands on the dashboard').toBeVisible();
-  expect((await getSession(ctx, baseURL!))?.authenticator_assurance_level, 'VB1: aal2 after the step').toBe('aal2');
-
+  await expect(page.locator('#totp-code'), 'VB1: the passkey sign-in asks for no second step').toHaveCount(0);
+  expect(asks.filter((u) => u.includes('aal=aal2')), 'VB1: no second-step request').toEqual([]);
+  expect((await getSession(ctx, baseURL!))?.authenticator_assurance_level, 'VB1: the passkey session is aal1').toBe('aal1');
   await signInToApp(ctx, baseURL!, 'VB1');
   const fa = await ctx.request.get(`${baseURL}/api/forward-auth?group=grafana-access`, { maxRedirects: 0 });
-  expect(fa.status(), 'VB1: forward-auth admits the aal2 session').toBe(200);
+  expect(fa.status(), 'VB1: forward-auth admits the passkey session with no TOTP').toBe(200);
+
+  // Password: the same admin is still asked for TOTP and answers it once, then no app asks.
+  await ctx.clearCookies();
+  await loginViaJsonApi(ctx, { identifier: email, password: TEST_PASSWORD }, baseURL!);
+  const hops = await walk(ctx, baseURL!, authorizeUrl(baseURL!), (loc) => isAsk(loc.toString()));
+  expect(hops.at(-1)?.searchParams.get('aal'), `VB1: the password session steps up, hops ${hops.join(' > ')}`).toBe('aal2');
+  await page.goto(hops.at(-1)!.href, { waitUntil: 'networkidle' });
+  const code = page.locator('#totp-code');
+  await expect(code, 'VB1: the password sign-in asks for the second step').toBeVisible({ timeout: 15_000 });
+  await code.fill(await computeTotp(secret));
+  await page.locator('form:has(#totp-code) button[type="submit"]').click();
+  await page.waitForLoadState('networkidle');
+  expect((await getSession(ctx, baseURL!))?.authenticator_assurance_level, 'VB1: aal2 after the step').toBe('aal2');
+  await signInToApp(ctx, baseURL!, 'VB1');
 });
 
 test('VB2 — a passkey-only member is never asked for a second step', async ({ baseURL, kratosAdminURL, page, virtualAuthenticator }) => {

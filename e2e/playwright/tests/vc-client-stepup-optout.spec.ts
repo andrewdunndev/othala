@@ -1,6 +1,6 @@
-// VC — a client with consent.skip_step_up takes a passkey-only aal1 session, an admin-marked member included, and asks a
-// password-only one for TOTP; the admin pages, forward-auth and every unflagged client keep asking for aal2; the tile opens
-// presentation.launch_url.
+// VC — a passkey-only aal1 session, an admin-marked member included, is taken by every client and by forward-auth
+// (gate.ts satisfiesAdminStepUp; consent.skip_step_up is no longer read) and a password-only one is asked for TOTP; the admin
+// pages keep asking for aal2; the tile opens presentation.launch_url.
 
 import type { Page } from '@playwright/test';
 import { test, expect, enrollTotpSecret, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
@@ -70,11 +70,9 @@ test('VC1-VC4 — an admin-marked member with a passkey and TOTP signs in to the
   await expect(page.locator('#totp-code'), 'VC1: the TOTP form never renders').toHaveCount(0);
   expect((await getSession(ctx, baseURL!))?.authenticator_assurance_level, 'VC1: the session is aal1').toBe('aal1');
 
-  // VC2: the same session on a client without the flag is asked.
-  const grafana = await walk(ctx, baseURL!, authorizeUrl(baseURL!, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI), (loc) => isAsk(loc.toString()));
-  const ask = grafana.at(-1);
-  expect(ask?.pathname, `VC2: the unflagged client steps up, hops ${grafana.join(' > ')}`).toBe('/auth/login');
-  expect(ask?.searchParams.get('aal'), 'VC2: the step-up asks for aal2').toBe('aal2');
+  // VC2: the same session on a client without the flag is not asked either.
+  const grafana = await walk(ctx, baseURL!, authorizeUrl(baseURL!, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI), (loc) => loc.origin === 'https://grafana.othala.test' || isAsk(loc.toString()));
+  expect(grafana.at(-1)?.origin, `VC2: the unflagged client takes the passkey session, hops ${grafana.join(' > ')}`).toBe('https://grafana.othala.test');
 
   // VC3: the portal admin pages still step up for the same session.
   const admin = await ctx.request.get(`${baseURL}/admin`, { maxRedirects: 0 });
@@ -82,9 +80,9 @@ test('VC1-VC4 — an admin-marked member with a passkey and TOTP signs in to the
   expect(admin.status(), 'VC3: /admin redirects an aal1 session').toBeGreaterThanOrEqual(300);
   expect(adminLoc.href, 'VC3: /admin sends the session to step up').toMatch(/aal=aal2|\/auth\/login|\/self-service\/login/);
 
-  // VC4: forward-auth reads no opt-out.
+  // VC4: forward-auth admits the passkey session.
   const fa = await ctx.request.get(`${baseURL}/api/forward-auth?group=grafana-access`, { maxRedirects: 0 });
-  expect(fa.status(), 'VC4: forward-auth refuses the aal1 session').toBe(401);
+  expect(fa.status(), 'VC4: forward-auth admits the passkey aal1 session').toBe(200);
 });
 
 test('VC5 — the tile opens presentation.launch_url', async ({ baseURL, kratosAdminURL, page, virtualAuthenticator }) => {
