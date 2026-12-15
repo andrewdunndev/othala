@@ -10,6 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Security
 
+- The portal serves `/robots.txt` with `User-agent: *` and `Disallow: /`; it answered 404, so crawlers indexed the sign-in and recovery pages. `just boot` requests it.
 - `/_image` answers 404 for every request. No page uses `astro:assets`, and the stock endpoint loaded sharp for any unauthenticated request (500 here) and served SVG as `text/html` or `text/javascript` for `f=html` and `f=js`. The server bundle no longer contains sharp (`just boot` asserts both).
 
 ### Added
@@ -21,6 +22,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 - Portal tracing no longer uses `@opentelemetry/sdk-node`: `otel.mjs` wires the `sdk-trace` TracerProvider, `registerInstrumentations`, an AsyncLocalStorage context manager and the W3C trace-context and baggage propagator directly, with the same HTTP instrumentation, sampler and OTLP exporter. `@opentelemetry/context-async-hooks`, `core` and `instrumentation` become direct dependencies; production installs 45 fewer packages. Exported spans now carry only `service.name` and `deployment.environment` as resource attributes (they carried 17, adding host, process and OS attributes). The startup log line says HTTP/JSON, which is what the exporter sends, not HTTP/protobuf.
 - The portal server is bundled: `vite.ssr.noExternal` and esbuild without `--packages=external` put every library in `dist/` (with a `createRequire` banner for CommonJS dependencies), so the image's production `node_modules` holds only `isomorphic-dompurify` and its jsdom tree, which cannot be bundled (jsdom reads `xhr-sync-worker.js` from disk). Every other dependency moved to `devDependencies`; `dist/server` grows from 1.3 MB to 7.5 MB and the image's `node_modules` shrinks from 272 packages to 32. `otel.mjs` is bundled into `dist/otel.mjs` the same way. `just boot` now also requests `/apps/statuspage`, which loads jsdom.
 - portal and site resolve `css-what` to `^8.1.0` through an npm override (dependency hygiene). Drop the override once svgo declares `css-what` `^8` and `css-select` `^7` (svgo upstream issue 2349).
+- The site no longer depends on `typescript`: `just check` type-checks it with the portal's `tsc`, so the site install drops one package (about 24 MB) and the site build is unchanged (dependency hygiene).
 
 ### Removed
 
@@ -28,6 +30,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Fixed
 
+- `/auth/login` no longer redirects a client without Kratos's CSRF cookie back into the login flow when the flow fetch fails. Kratos refuses that fetch (403, `security_csrf_violation`), so a client that keeps no cookies (a link-preview bot or crawler) was bounced between `/auth/login` and `/self-service/login/browser` without end, one Kratos error per hop. It now lands on the expired-flow page, whose Start again link is a human's click; a client holding the cookie is still sent for a fresh flow. `scripts/login-loop.test.mjs` and `just boot` follow a cookieless client and count the redirects into the flow.
 - The portal exits on SIGTERM and SIGINT (status 128 plus the signal) after flushing its last spans, waiting at most 3 seconds when the collector is dead or stalled. It used to swallow the signal and keep running until the container runtime killed it.
 - Unit tests kept beside pages are no longer built as routes: their names now start with `_`, which Astro leaves out of routing, so the server build no longer carries them or vitest.
 
