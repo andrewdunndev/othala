@@ -10,6 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Security
 
+- The portal serves `/robots.txt` with `User-agent: *` and `Disallow: /`; it answered 404, so crawlers indexed the sign-in and recovery pages. `just boot` requests it.
 - `/_image` answers 404 for every request. No page uses `astro:assets`, and the stock endpoint loaded sharp for any unauthenticated request (500 here) and served SVG as `text/html` or `text/javascript` for `f=html` and `f=js`. The server bundle no longer contains sharp (`just boot` asserts both).
 
 ### Added
