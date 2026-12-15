@@ -3,7 +3,7 @@ export const prerender = false;
 
 import FocusPage from '../../components/FocusPage.astro';
 import FlowNodes from '../../components/FlowNodes.astro';
-import { browserFlows, getRecoveryFlow } from '../../lib/kratos';
+import { browserFlows, flowRetry, getRecoveryFlow } from '../../lib/kratos';
 import { csrfToken, hasMethod } from '../../lib/nodes';
 import { journeyText, noticeClass, noticeRole, recoverySpecs } from '../../lib/journey';
 import { DEV_RECOVERY_STATES, devRecovery, isIn } from '../../lib/journey-fixtures';
@@ -24,7 +24,7 @@ const cookie = Astro.request.headers.get('cookie') ?? undefined;
 const result = !devFlow && flowId ? await getRecoveryFlow(flowId, cookie).catch(() => null) : null;
 
 if (!devFlow && flowId && (!result || result.kind !== 'ok') && !isDev) {
-  return Astro.redirect(browserFlows.recovery());
+  return Astro.redirect(flowRetry(cookie, browserFlows.recovery()));
 }
 
 const flow = devFlow ?? (result && result.kind === 'ok' ? result.flow : null);

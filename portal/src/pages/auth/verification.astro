@@ -6,7 +6,7 @@
 export const prerender = false;
 
 import FocusPage from '../../components/FocusPage.astro';
-import { browserFlows, getVerificationFlow } from '../../lib/kratos';
+import { browserFlows, flowRetry, getVerificationFlow } from '../../lib/kratos';
 import { csrfToken, hasMethod } from '../../lib/nodes';
 import FlowNodes from '../../components/FlowNodes.astro';
 import { journeyText, noticeClass, noticeRole, verificationSpecs } from '../../lib/journey';
@@ -26,7 +26,7 @@ const cookie = Astro.request.headers.get('cookie') ?? undefined;
 const result = !devFlow && flowId ? await getVerificationFlow(flowId, cookie).catch(() => null) : null;
 
 if (!devFlow && flowId && (!result || result.kind !== 'ok') && !isDev) {
-  return Astro.redirect(browserFlows.verification());
+  return Astro.redirect(flowRetry(cookie, browserFlows.verification()));
 }
 
 const flow = devFlow ?? (result && result.kind === 'ok' ? result.flow : null);

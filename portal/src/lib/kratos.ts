@@ -109,6 +109,13 @@ export function getVerificationFlow(
   );
 }
 
+// Where a page sends a client whose flow fetch failed. A client that keeps no cookies cannot fetch the flow Kratos just
+// sent it to (403, CSRF cookie missing), so bouncing it back to Kratos loops without end. Without Kratos's CSRF cookie
+// the bounce stops at the expired-flow page, whose "Start again" is a human's click.
+export function flowRetry(cookie: string | null | undefined, fresh: string): string {
+  return /(?:^|;\s*)csrf_token_/.test(cookie ?? '') ? fresh : '/auth/error?reason=flow-expired';
+}
+
 // Browser-relative: KRATOS_PUBLIC_URL is a server-side address the browser cannot resolve.
 export const browserFlows = {
   login(opts: { aal?: 'aal1' | 'aal2'; refresh?: boolean; returnTo?: string } = {}): string {
