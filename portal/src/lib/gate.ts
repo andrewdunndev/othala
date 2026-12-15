@@ -103,7 +103,7 @@ export function satisfiesAdminStepUp(session: SessionFacts | null | undefined): 
 
 /**
  * Step-up below aal2 (a missing AAL counts as below): the identity holds a second factor, the admin marker, or a role
- * above an app's entry role. An admin-marked identity is exempt when satisfiesAdminStepUp; every other reason is not.
+ * above an app's entry role. An admin-marked identity is exempt when satisfiesAdminStepUp, unless it also holds an elevated role.
  * The identity must come from the admin API (getIdentity).
  */
 export function needsStepUp(
@@ -113,7 +113,7 @@ export function needsStepUp(
 ): boolean {
   if (session?.authenticator_assurance_level === 'aal2') return false;
   const facts = parseIdentity(identity);
-  if (facts.isAdmin && satisfiesAdminStepUp(session)) return false;
+  if (facts.isAdmin && satisfiesAdminStepUp(session)) return holdsElevatedRole(identity, manifests);
   return facts.isAdmin || facts.hasSecondFactor || holdsElevatedRole(identity, manifests);
 }
 

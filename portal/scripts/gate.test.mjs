@@ -340,6 +340,8 @@ describe('step-up and elevation', () => {
       ['app: denial outranks step-up', withTotp(member([])), { app: x }, aal1, 'deny'],
       ['admin passkey: app, admin with a second factor, passkey at aal1', withTotp(asAdmin(member())), { app: x }, passkey1, 'allow'],
       ['admin passkey: group, admin with a second factor, passkey at aal1', withTotp(asAdmin(member())), { group: 'x-access' }, passkey1, 'allow'],
+      ['admin passkey: an admin with an elevated role, passkey at aal1, still steps up', asAdmin(member(['x-access', 'x-admin'])), { app: x }, passkey1, 'stepUp'],
+      ['admin passkey: passkey methods but no aal recorded steps up', withTotp(asAdmin(member())), { app: x }, { authentication_methods: [{ method: 'passkey', aal: 'aal1' }] }, 'stepUp'],
       ['admin passkey: app, password at aal1 still steps up', withTotp(asAdmin(member())), { app: x }, amr(['password', 'aal1']), 'stepUp'],
       ['admin passkey: group, password at aal1 still steps up', withTotp(asAdmin(member())), { group: 'x-access' }, amr(['password', 'aal1']), 'stepUp'],
       ['admin passkey: app, webauthn at aal1 still steps up', withTotp(asAdmin(member())), { app: x }, amr(['webauthn', 'aal1']), 'stepUp'],
