@@ -50,8 +50,12 @@ if (!flowId && !isDev) {
 
 const result = !devFlow && flowId ? await getLoginFlow(flowId, cookie).catch(() => null) : null;
 
+// A client that keeps no cookies cannot fetch the flow Kratos just sent it to (403, CSRF cookie missing), so bouncing it
+// back to Kratos loops without end. Without Kratos's CSRF cookie the bounce stops at the expired-flow page, whose
+// "Start again" is a human's click.
 if (!devFlow && flowId && (!result || result.kind !== 'ok') && !isDev) {
-  return Astro.redirect(browserFlows.login({ aal, refresh, returnTo }));
+  const retry = /(?:^|;\s*)csrf_token_/.test(cookie ?? '') ? browserFlows.login({ aal, refresh, returnTo }) : '/auth/error?reason=flow-expired';
+  return Astro.redirect(retry);
 }
 
 // Dev without a real flow renders a static preview.

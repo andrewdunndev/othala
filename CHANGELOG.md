@@ -29,6 +29,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Fixed
 
+- `/auth/login` no longer redirects a client without Kratos's CSRF cookie back into the login flow when the flow fetch fails. Kratos refuses that fetch (403, `security_csrf_violation`), so a client that keeps no cookies (a link-preview bot or crawler) was bounced between `/auth/login` and `/self-service/login/browser` without end, one Kratos error per hop. It now lands on the expired-flow page, whose Start again link is a human's click; a client holding the cookie is still sent for a fresh flow. `scripts/login-loop.test.mjs` and `just boot` follow a cookieless client and count the redirects into the flow.
 - The portal exits on SIGTERM and SIGINT (status 128 plus the signal) after flushing its last spans, waiting at most 3 seconds when the collector is dead or stalled. It used to swallow the signal and keep running until the container runtime killed it.
 - Unit tests kept beside pages are no longer built as routes: their names now start with `_`, which Astro leaves out of routing, so the server build no longer carries them or vitest.
 

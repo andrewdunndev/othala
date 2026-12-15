@@ -24,6 +24,10 @@ const answer = (req) => {
   if (host === 'kratos:4433' && pathname === '/sessions/whoami') {
     return req.headers.get('cookie') ? Response.json({ id: identity.id, active: true, identity }) : Response.json({}, { status: 401 });
   }
+  // a flow fetch without the anti-CSRF cookie is Kratos's documented security_csrf_violation 403
+  if (host === 'kratos:4433' && pathname === '/self-service/login/flows') {
+    return Response.json({ error: { id: 'security_csrf_violation', code: 403 } }, { status: 403 });
+  }
   if (pathname === `/admin/identities/${identity.id}`) return Response.json(identity);
   if (pathname === '/admin/identities' || (req.method === 'GET' && pathname === '/admin/clients')) return Response.json([]);
   if (pathname === '/admin/clients') return req.text().then((body) => new Response(body, { status: 201, headers: { 'content-type': 'application/json' } }));
