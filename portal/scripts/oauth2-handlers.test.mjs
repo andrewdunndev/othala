@@ -1700,6 +1700,31 @@ for (const skip of [false, true]) {
   });
 }
 
+// A passkey alone satisfies an admin's step-up on any client; every other identity and method steps up as before.
+for (const [what, identityOf, methods, accepted] of [
+  ['an admin with TOTP, by passkey', () => activeMember({ metadata_admin: { groups: ['grafana-access'], admin: true }, credentials: withCredentials(activeMember(), 'passkey', 'totp').credentials }), ['passkey'], true],
+  ['an admin with TOTP, by password', () => activeMember({ metadata_admin: { groups: ['grafana-access'], admin: true }, credentials: withCredentials(activeMember(), 'password', 'totp').credentials }), ['password'], false],
+  ['an admin with TOTP, by webauthn', () => activeMember({ metadata_admin: { groups: ['grafana-access'], admin: true }, credentials: withCredentials(activeMember(), 'passkey', 'totp').credentials }), ['webauthn'], false],
+  ['a non-admin with TOTP, by passkey', () => activeMember({ credentials: withCredentials(activeMember(), 'passkey', 'totp').credentials }), ['passkey'], false],
+]) {
+  test(`login on a client without the flag: ${what} ${accepted ? 'is accepted at aal1' : 'is stepped up'}`, async () => {
+    const { api, calls } = stubOAuth2({ getOAuth2LoginRequest: async () => oauth2LoginRequest() });
+    const res = await handleLogin(new Request('https://x/oauth2/login?login_challenge=lc'), {
+      oauth2: api,
+      getIdentity: async () => identityOf(),
+      getSession: async () => session('aal1', methods, { identity: whoamiIdentity(activeMember()) }),
+      manifest: () => loadManifest('grafana'),
+    });
+    if (accepted) {
+      assert.equal(res.headers.get('location'), 'https://sso.othala.test/after-login');
+      assert.equal(calls.acceptLogin, 1);
+    } else {
+      assert.equal(new URL(res.headers.get('location'), 'https://sso.othala.test').searchParams.get('aal'), 'aal2');
+      assert.equal(calls.acceptLogin, 0);
+    }
+  });
+}
+
 test('login on an opted-out client bounces a password-only aal1 session to aal2', async () => {
   const { api, calls } = stubOAuth2({ getOAuth2LoginRequest: async () => oauth2LoginRequest() });
   const res = await handleLogin(new Request('https://x/oauth2/login?login_challenge=lc'), {

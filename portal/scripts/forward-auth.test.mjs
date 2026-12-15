@@ -346,6 +346,27 @@ test('aal1 session, admin-marked identity with no second factor → 401 (step up
   assert.equal(res.headers.get('X-Kratos-Authenticated-Username'), null);
 });
 
+const withMethod = (method) => {
+  const w = sessionAt('aal1');
+  return { ...w, body: { ...w.body, authentication_methods: [{ method, aal: 'aal1' }] } };
+};
+
+test('aal1 passkey session, non-admin identity holding totp → 401 (the passkey exemption is admin-only)', async () => {
+  installFetch({ whoami: withMethod('passkey'), identity: inGroupWith('password', 'totp') });
+  assert.equal((await GET(ctx('access-proxywatch'))).status, 401);
+});
+
+for (const [method, status] of [['passkey', 200], ['password', 401], ['webauthn', 401]]) {
+  test(`aal1 ${method} session, admin-marked identity holding totp → ${status}`, async () => {
+    const base = inGroupWith('password', 'totp');
+    installFetch({
+      whoami: withMethod(method),
+      identity: { status: 200, body: { ...base.body, metadata_admin: { ...base.body.metadata_admin, admin: true } } },
+    });
+    assert.equal((await GET(ctx('access-proxywatch'))).status, status);
+  });
+}
+
 test('aal2 session, identity holds totp → 200', async () => {
   installFetch({ whoami: sessionAt('aal2'), identity: inGroupWith('password', 'totp') });
   const res = await GET(ctx('access-proxywatch'));
