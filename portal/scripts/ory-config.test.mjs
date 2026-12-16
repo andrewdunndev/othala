@@ -201,6 +201,18 @@ test('kratos: the email code is bounded at five tries and fifteen minutes', () =
   assert.equal(code.config.lifespan, '15m');
 });
 
+test('kratos: login by code stays off (#30), recovery and verification by code stay on', () => {
+  const code = render('kratos/kratos.yml').selfservice.methods.code;
+  assert.notEqual(
+    code.passwordless_enabled,
+    true,
+    'code.passwordless_enabled is true in kratos/kratos.yml: login by code answers an unknown address differently from a known one, ' +
+      'so it tells an unauthenticated visitor whether an address has an account (#30). It must stay off until the replacement stack.',
+  );
+  assert.notEqual(code.mfa_enabled, true, 'code is no second factor');
+  assert.equal(code.enabled, true, 'code recovery and verification need methods.code.enabled');
+});
+
 test('kratos: the recovery link method is not enabled', () => {
   const methods = render('kratos/kratos.yml').selfservice.methods;
   assert.ok(!methods.link || methods.link.enabled === false);

@@ -13,7 +13,7 @@ parameter that makes hashing strong becomes the denial-of-service lever.
 
 Two gaps are open: **nothing caps concurrent argon2
 operations**, so the memory-exhaustion lever is unbounded regardless of
-source-IP diversity; and **the email-code lifespan outlives its login flow**, so
+source-IP diversity; and **the email-code lifespan outlives its recovery flow**, so
 a code can arrive still valid against a flow that has expired.
 
 ## Browser hardening on the auth UI
@@ -95,9 +95,6 @@ Revoking is one fan-out, and it shares an invariant with the login path's
 skip=true handling: Hydra's memory is never trusted on its own.
 
 The [revocation order, drawn step by step](/architecture/#ch-04).
-
-**No notification on email-code login.** A message to a secondary address would
-collapse the detection window from "whenever the victim notices" to minutes.
 
 Device-layer controls (screen lock, remote wipe) stay the operator's, and are
 the real mitigation for a lost device. So do host hardening beneath the network

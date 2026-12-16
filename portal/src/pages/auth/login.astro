@@ -1,8 +1,9 @@
 ---
 // Login flow handler. Reads ?flow=<id>; if absent or expired, redirects to
-// Kratos's browser flow initiator. Three tiers: passkey (primary), email code
-// (secondary; step 2 is detected by a "code" text node), password (tertiary,
-// collapsed). ?aal=aal2 / ?refresh=true pass through to Kratos; the step-up
+// Kratos's browser flow initiator. Two tiers: passkey (primary), password
+// (secondary, collapsed). There is no sign-in by emailed code: Kratos answers an
+// unknown address differently on that path (#30), so kratos.yml keeps
+// code.passwordless_enabled off; recovery by code lives in recovery.astro. ?aal=aal2 / ?refresh=true pass through to Kratos; the step-up
 // form derives isAal2 from the landed flow, using the query only with no flow.
 
 export const prerender = false;
@@ -81,13 +82,6 @@ const passwordInput = ui
   ? nodesByGroup(ui.nodes, 'password').map(asInput).find((a) => a?.name === 'password') || null
   : null;
 
-// Step 1 has no "code" text input in the code group; step 2 (email sent) has one.
-const codeNodes = ui ? nodesByGroup(ui.nodes, 'code') : [];
-const isCodeEntry = codeNodes.some((n) => {
-  const a = asInput(n);
-  return a?.name === 'code' && a.type === 'text';
-});
-
 // A refused password reopens the password form with the identifier kept, so the retry is in place.
 const passwordFailed = ui
   ? passwordRefused((ui.messages ?? []).map((m: FlowMessage) => m.id)) ||
@@ -98,28 +92,24 @@ const refused = (n: { messages?: FlowMessage[] }) => (n.messages ?? []).some((m)
 const noticeId = (m: FlowMessage, id: string) => (m.type === 'error' ? id : undefined);
 
 // Tier presence and AAL2 derivation live in login-tiers.ts (see there).
-const { hasPasskey, hasCode, hasPassword, totpNodes, aal2WebauthnNodes, lookupNodes, isAal2, hasAal2Methods } =
+const { hasPasskey, hasPassword, totpNodes, aal2WebauthnNodes, lookupNodes, isAal2, hasAal2Methods } =
   deriveLoginTiers(flow, aal);
 ---
 <FocusPage
   back={{ href: '/', label: 'Home' }}
-  title={isAal2 ? 'One more step' : isCodeEntry ? 'Check your email' : 'Sign in'}
+  title={isAal2 ? 'One more step' : 'Sign in'}
   lede={isAal2
     ? totpNodes.length > 0
       ? 'Enter the code from your authenticator app to finish signing in.'
       : 'Confirm it is you with your security key to finish signing in.'
-    : isCodeEntry
-      ? identifierInput?.value
-        ? `We emailed a sign-in code to ${String(identifierInput.value)}. Enter it below. Nothing yet? Check spam or junk, then send a new code.`
-        : 'We emailed you a sign-in code. Enter it below. Nothing yet? Check spam or junk, then send a new code.'
-      : 'Use the passkey on this device, or get a code by email.'}
+    : 'Use the passkey on this device, or a password.'}
   description={`Sign in to ${instanceName}.`}
 >
 
   {ui?.messages?.map((m: FlowMessage) => <div id={noticeId(m, 'flow-error')} class={noticeClass(m.type)} role={noticeRole(m.type)}>{journeyText(m)}</div>)}
 
   {!flow && isDev && (
-    <div class="notice notice-warning">Dev preview: no flow. Add <code>?dev-state=code|aal2|wrong-password</code>.</div>
+    <div class="notice notice-warning">Dev preview: no flow. Add <code>?dev-state=aal2|wrong-password</code>.</div>
   )}
 
   <section class="panel focus-card">
@@ -250,7 +240,7 @@ const { hasPasskey, hasCode, hasPassword, totpNodes, aal2WebauthnNodes, lookupNo
     )}
 
     {/* ── Passkey first ─────────────────────────────────────────────────── */}
-    {!isAal2 && hasPasskey && !isCodeEntry && (
+    {!isAal2 && hasPasskey && (
       <form method="POST" enctype="application/x-www-form-urlencoded" action={ui?.action ?? '#'} class="focus-form passkey-block">
         <input type="hidden" name="csrf_token" value={csrf} />
         <input type="hidden" name="method" value="passkey" />
@@ -286,127 +276,9 @@ const { hasPasskey, hasCode, hasPassword, totpNodes, aal2WebauthnNodes, lookupNo
       </form>
     )}
 
-    {/* ── Email code ────────────────────────────────────────────────────── */}
-    {/* Step 1 (isCodeEntry=false): the identifier input and the code-group submit, inside one form so Kratos receives
-        both. Step 2: the code input, verify, resend. Not rendered during an AAL2 step-up. */}
-    {!isAal2 && hasCode && (
-      <div class="email-code focus-form">
-        {!isCodeEntry && hasPasskey && <p class="focus-or" aria-hidden="true">or</p>}
-
-        {!isCodeEntry && (
-          <form method="POST" enctype="application/x-www-form-urlencoded" action={ui?.action ?? '#'} class="focus-form code-form">
-            <input type="hidden" name="csrf_token" value={csrf} />
-            <input type="hidden" name="method" value="code" />
-
-            <div class="field">
-              <label for="code-identifier">Email address</label>
-              <input
-                id="code-identifier"
-                name="identifier"
-                type="email"
-                autocomplete="email"
-                inputmode="email"
-                required
-                value={identifierInput?.value ? String(identifierInput.value) : ''}
-                placeholder="you@example.com"
-              />
-            </div>
-
-            {ui && codeNodes.map((n) => {
-              const a = asInput(n);
-              if (!a) return null;
-              if (a.type === 'submit' && a.name === 'method') {
-                return (
-                  <button class="button button-secondary focus-btn code-submit" type="submit">
-                    Email me a sign-in code
-                  </button>
-                );
-              }
-              if (a.type === 'hidden') {
-                return <input type="hidden" name={a.name} value={String(a.value ?? '')} />;
-              }
-              return null;
-            })}
-
-            {!ui && (
-              <button class="button button-secondary focus-btn code-submit" type="button" disabled>Email me a sign-in code</button>
-            )}
-          </form>
-        )}
-
-        {isCodeEntry && (
-          <form method="POST" enctype="application/x-www-form-urlencoded" action={ui?.action ?? '#'} class="focus-form code-form">
-            <input type="hidden" name="csrf_token" value={csrf} />
-            <input type="hidden" name="method" value="code" />
-
-            {/* Hidden fields from the default group (state Kratos needs to verify the code), except the csrf token above. */}
-            {ui && nodesByGroup(ui.nodes, 'default').map((n) => {
-              const a = asInput(n);
-              if (!a || a.type !== 'hidden' || a.name === 'csrf_token') return null;
-              return <input type="hidden" name={a.name} value={String(a.value ?? '')} />;
-            })}
-
-            {codeNodes.map((n) => {
-              const a = asInput(n);
-              if (!a || a.type !== 'hidden') return null;
-              return <input type="hidden" name={a.name} value={String(a.value ?? '')} />;
-            })}
-
-            {codeNodes.map((n) => {
-              const a = asInput(n);
-              if (!a || a.name !== 'code' || a.type !== 'text') return null;
-              return (
-                <div class="field">
-                  <label for="login-code">Your code</label>
-                  <input
-                    id="login-code"
-                    name="code"
-                    type="text"
-                    class="code-input"
-                    inputmode="numeric"
-                    autocomplete="one-time-code"
-                    required
-                    autofocus
-                    maxlength={CODE_SHAPE.maxlength}
-                    pattern={CODE_SHAPE.pattern}
-                    title={CODE_SHAPE.title}
-                    placeholder="123456"
-                    aria-invalid={refused(n) ? 'true' : undefined}
-                    aria-describedby={refused(n) ? 'login-code-error' : undefined}
-                  />
-                  {n.messages?.map((m: FlowMessage) => <div id={noticeId(m, 'login-code-error')} class={noticeClass(m.type)} role={noticeRole(m.type)}>{journeyText(m)}</div>)}
-                </div>
-              );
-            })}
-
-            <div class="consent-actions">
-              {codeNodes.map((n) => {
-                const a = asInput(n);
-                if (!a || a.type !== 'submit' || a.name !== 'method') return null;
-                return (
-                  <button class="button button-primary focus-btn code-submit" type="submit">
-                    Verify code
-                  </button>
-                );
-              })}
-              {codeNodes.map((n) => {
-                const a = asInput(n);
-                if (!a || a.type !== 'submit' || a.name !== 'resend') return null;
-                return (
-                  <button class="button button-secondary focus-btn code-resend" type="submit" name={a.name} value={String(a.value ?? 'code')} formnovalidate>
-                    Send a new code
-                  </button>
-                );
-              })}
-            </div>
-          </form>
-        )}
-      </div>
-    )}
-
     {/* ── Password, last ────────────────────────────────────────────────── */}
-    {/* Not rendered during an AAL2 step-up or the code step. */}
-    {!isAal2 && !isCodeEntry && hasPassword && (
+    {/* Not rendered during an AAL2 step-up. */}
+    {!isAal2 && hasPassword && (
       <details class="disclosure password-disclosure" open={passwordFailed}>
         <summary><span class="password-summary-label">Use a password instead</span></summary>
 
@@ -457,8 +329,6 @@ const { hasPasskey, hasCode, hasPassword, totpNodes, aal2WebauthnNodes, lookupNo
   <nav class="focus-links" aria-label="Other options">
     {isAal2
       ? <span class="focus-aside">Lost your second step?&nbsp;<a href={`/?ask=problem&msg=${encodeURIComponent('I lost my second sign-in step. Please reset it.')}#get-in-touch`}>Ask a household admin</a>&nbsp;to reset it.</span>
-      : isCodeEntry
-      ? <a href="/auth/login" data-astro-reload>Use a different way to sign in</a>
       : null}
   </nav>
 

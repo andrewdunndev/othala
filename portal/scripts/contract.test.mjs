@@ -95,6 +95,7 @@ const KRATOS_PINS = [
   ['/selfservice/flows/registration/enabled', (k) => (k.selfservice.flows.registration.enabled = true), 'no signup route: members arrive by invite, admin-api.ts'],
   ['/selfservice/flows/registration', (k) => delete k.selfservice.flows.registration, 'no signup route: members arrive by invite, admin-api.ts'],
   ['/selfservice/methods/code/mfa_enabled', (k) => (k.selfservice.methods.code.mfa_enabled = true), 'handleLoginCodeGate, listen.ts: code login must stay a first factor'],
+  ['/selfservice/methods/code/passwordless_enabled', (k) => (k.selfservice.methods.code.passwordless_enabled = true), '#30: login by code tells whether an address has an account; keep off until the replacement stack'],
   ['/selfservice/flows/settings/required_aal', (k) => (k.selfservice.flows.settings.required_aal = 'aal1'), 'handleSecondFactorGate, listen.ts'],
   ['', (k) => (k.oauth2_provider = { url: 'http://hydra:4445' }), 'oauth2 challenges ride Hydra urls, oauth2-handlers.ts'],
   ['/session/whoami', (k) => delete k.session.whoami.required_aal, 'getSession, kratos.ts'],

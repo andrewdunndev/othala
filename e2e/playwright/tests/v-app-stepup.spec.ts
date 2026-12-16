@@ -1,46 +1,10 @@
-// V — second-factor step-up at app sign-in and forward-auth, and the code-login gate for admins.
+// V — second-factor step-up at app sign-in and forward-auth.
 
 import { test, expect, enrollTotpSecret, GRAFANA_REDIRECT_URI } from '../fixtures';
-import type { APIRequestContext } from '@playwright/test';
 import type { BrowserContext } from 'playwright-core';
 import { createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
 import { loginViaJsonApi, totpStepUp } from '../actions/login';
 import { getSession } from '../actions/session';
-import { waitForMessage, forRecipient } from '../actions/mail';
-
-const ADMIN_CODE_REFUSAL = 'Admin accounts sign in with a passkey or password.';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Flow = { id: string; ui: { action: string; nodes: any[]; messages?: Array<{ text: string }> } };
-
-function csrfOf(flow: Flow): string {
-  const n = flow.ui.nodes.find((x) => x?.attributes?.name === 'csrf_token');
-  return String(n?.attributes?.value ?? '');
-}
-
-async function initFlow(request: APIRequestContext, url: string): Promise<Flow> {
-  const resp = await request.get(url, { headers: { Accept: 'application/json' }, maxRedirects: 5 });
-  expect(resp.ok(), `login flow init ${url}: ${resp.status()}`).toBe(true);
-  return (await resp.json()) as Flow;
-}
-
-async function codeLogin(ctx: BrowserContext, baseURL: string, email: string) {
-  const since = Date.now();
-  const flow = await initFlow(ctx.request, `${baseURL}/self-service/login/browser`);
-  const step1 = await ctx.request.post(flow.ui.action, {
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    data: { identifier: email, method: 'code', csrf_token: csrfOf(flow) },
-    maxRedirects: 5,
-  });
-  const step2 = (await step1.json()) as Flow;
-  const { code } = await waitForMessage(forRecipient(email, since, /to log in/i));
-  const resp = await ctx.request.post(step2.ui?.action ?? flow.ui.action, {
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    data: { identifier: email, code, method: 'code', csrf_token: csrfOf(step2) || csrfOf(flow) },
-    maxRedirects: 5,
-  });
-  return { status: resp.status(), body: await resp.text() };
-}
 
 async function walkAuthorize(ctx: BrowserContext, baseURL: string): Promise<URL> {
   let url =
@@ -83,20 +47,11 @@ async function seedWithTotp(
   }
 }
 
-test('V1 — admin email-code login is refused with the neutral message', async ({ browser, baseURL, kratosAdminURL, ctx }) => {
-  const { email } = await seedWithTotp(browser, kratosAdminURL, baseURL, 'v1.admin', true);
-  const res = await codeLogin(ctx, baseURL, email);
-  expect(res.status, `V1: refusal must not be a success; body ${res.body.slice(0, 300)}`).toBeGreaterThanOrEqual(400);
-  expect(res.body, 'V1: the hook message reaches the flow').toContain(ADMIN_CODE_REFUSAL);
-  expect(await getSession(ctx, baseURL), 'V1: no session cookie may be issued').toBeNull();
-});
-
-test('V2 — a TOTP member signed in by code steps up before app sign-in and forward-auth', async ({ browser, baseURL, kratosAdminURL, ctx }) => {
+test('V2 — a TOTP member signed in by password steps up before app sign-in and forward-auth', async ({ browser, baseURL, kratosAdminURL, ctx }) => {
   const { email, secret } = await seedWithTotp(browser, kratosAdminURL, baseURL, 'v2.member', false);
-  const login = await codeLogin(ctx, baseURL, email);
-  expect(login.status, `V2: code login; body ${login.body.slice(0, 300)}`).toBe(200);
+  await loginViaJsonApi(ctx, { identifier: email, password: TEST_PASSWORD }, baseURL);
   const session = await getSession(ctx, baseURL);
-  expect(session?.authenticator_assurance_level, 'V2: code login yields aal1').toBe('aal1');
+  expect(session?.authenticator_assurance_level, 'V2: password login yields aal1').toBe('aal1');
 
   const stepped = await walkAuthorize(ctx, baseURL);
   expect(stepped.pathname, `V2: must land on the login page, got ${stepped}`).toBe('/auth/login');
