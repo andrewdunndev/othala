@@ -172,9 +172,14 @@ Each names its enforcer and the test that fails if it stops working.
   and an unknown address the same and stays. Tracked upstream in
   [ory/kratos#4521](https://github.com/ory/kratos/issues/4521).
 - **Password sign-in timing still shows whether an address has a password (upstream, not fixed).**
-  Kratos v26.2.0 answers an unknown address on the password path after
-  `RandomDelay(expected_duration, expected_deviation)` (the argon2 defaults, 500ms and 500ms, set nowhere here), clipped to [0, 1s] (`x/time.go`, `selfservice/strategy/password/login.go`),
-  and a known one after a real argon2 compare, so a few probes tell them apart.
+  Kratos v26.2.0 answers an address with no password credential (an unknown
+  address, or a known account without a password) after
+  `RandomDelay(expected_duration, expected_deviation)`: a normal sample around
+  0 with the argon2 defaults of 500ms and 500ms (set nowhere here), clipped to
+  [0, 1s] (`x/time.go`, `selfservice/strategy/password/login.go`). About half
+  of those answers therefore come back with no delay, which a real argon2
+  compare for an address with a password never does, so a few probes tell
+  them apart.
   Turning off login by code (#30) closes the content leak only. The timing gap
   is closed only by the replacement stack; the per-IP limit on `/self-service/*`
   bounds probing.
