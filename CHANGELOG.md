@@ -28,7 +28,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Removed
 
-- Sign-in by emailed code: the login page no longer offers "Email me a sign-in code" and the K1, V1 and Y4 e2e cases that exercised it are gone. An account with no passkey signs in with its password and recovers with a code. Re-enable `code.passwordless_enabled` only with the replacement stack; the `login.after.code` gate and the `login_code` mail templates stay for that day.
+- Sign-in by emailed code: the login page no longer offers "Email me a sign-in code" and the K1, V1 and Y4 e2e cases that exercised it are gone. An account with no passkey signs in with its password and recovers with a code. An account created from an enrollment link that never added a password or a passkey has no way to sign in but recovery by code, and must use it each time until it adds one (nothing in Kratos can require the credential before the enrollment ends); the operator must check production for such accounts. Password sign-in timing still shows whether an address has a password (Kratos v26.2.0, recorded in SECURITY.md). Re-enable `code.passwordless_enabled` only with the replacement stack; the `login.after.code` gate and the `login_code` mail templates stay for that day.
 - The portal no longer depends on `tailwindcss`, `@tailwindcss/vite` or the darwin-only `@rollup/rollup-darwin-arm64`: nothing used them, the built CSS is byte-identical, and the production install drops 21 packages. `@dunn.dev/reference` is a devDependency, since only the build reads it. `just purity` fails if Tailwind returns to `portal/`.
 
 ### Fixed

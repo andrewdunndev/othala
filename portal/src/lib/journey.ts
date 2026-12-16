@@ -7,7 +7,7 @@ import type { NodeSpecs } from './nodes';
 const BAD_CODE = "That code didn't work. Check it and try again, or ask for a new one.";
 
 const MESSAGES: Record<number, string> = {
-  4000006: "That didn't match. Check your email or username and your password, or sign in with a passkey or an emailed code instead.",
+  4000006: "That didn't match. Check your email or username and your password, or sign in with a passkey. Forgotten them? Recover your account with an emailed code.",
   4010008: BAD_CODE,
   4060006: BAD_CODE,
   4070006: BAD_CODE,

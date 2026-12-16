@@ -24,7 +24,7 @@ export async function createIdentityWithPassword(opts: SeedOptions): Promise<See
   return seedIdentity(opts, true);
 }
 
-/** An identity with no password and no passkey: it can only sign in by emailed code. */
+/** An identity with no password and no passkey: there is no sign-in by code (#30), so it can only recover by emailed code. */
 export async function createIdentityCodeOnly(opts: SeedOptions): Promise<SeedResult> {
   return seedIdentity(opts, false);
 }

@@ -1,6 +1,8 @@
-// ZS — an unauthenticated visitor cannot tell whether an address has an account: recovery by code (ZS-recovery) and the
-// login flow (ZS-login) answer a known and an unknown address the same. Login by code is off (#30): Kratos answered an
-// unknown address there with 4000035 and the sign-in form, a known one with `sent_email`, 1010014 and the code fields.
+// ZS — the CONTENT of the answers does not tell a visitor whether an address has an account: recovery by code (ZS-recovery)
+// and the login flow (ZS-login) answer a known and an unknown address with the same status, messages and nodes. Login by
+// code is off (#30): Kratos answered an unknown address there with 4000035 and the sign-in form, a known one with
+// `sent_email`, 1010014 and the code fields. This spec says nothing about timing: Kratos answers an unknown address on
+// the password path after a random delay and a known one after an argon2 compare (SECURITY.md, known upstream gap).
 
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect } from '../fixtures';

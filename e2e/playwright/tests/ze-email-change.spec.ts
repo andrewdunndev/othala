@@ -1,5 +1,5 @@
 // ZE — an account with a password or passkey changes its email addresses only from a session whose newest
-// sign-in used one; an account with neither keeps the code-only path.
+// sign-in used one; an account with neither keeps the recovery-by-code path (there is no sign-in by code, #30).
 
 import type { BrowserContext } from 'playwright-core';
 import { test, expect } from '../fixtures';
@@ -28,28 +28,28 @@ async function submitProfile(ctx: BrowserContext, baseURL: string, traits: Recor
   return { status: resp.status(), body: await resp.json().catch(() => null) };
 }
 
-/** Sign in by emailed code: on the browser context's existing session this is a refresh login. */
-async function codeLogin(ctx: BrowserContext, baseURL: string, identifier: string, refresh: boolean) {
-  const flowResp = await ctx.request.get(`${baseURL}/self-service/login/browser${refresh ? '?refresh=true' : ''}`, {
+/** Recover by emailed code: the session it issues has a code recovery as its newest sign-in. */
+async function recoverByCode(ctx: BrowserContext, baseURL: string, email: string) {
+  const flowResp = await ctx.request.get(`${baseURL}/self-service/recovery/browser`, {
     headers: { Accept: 'application/json' },
     maxRedirects: 5,
   });
-  expect(flowResp.ok(), 'login flow init').toBe(true);
+  expect(flowResp.ok(), 'recovery flow init').toBe(true);
   const flow = await flowResp.json();
   const since = Date.now();
   const sent = await ctx.request.post(flow.ui.action, {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    data: { method: 'code', identifier, csrf_token: findCsrfToken(flow.ui.nodes) },
-    maxRedirects: 0,
+    data: { method: 'code', email, csrf_token: findCsrfToken(flow.ui.nodes) },
+    maxRedirects: 5,
   });
   const step2 = await sent.json();
-  const { code, subject, body } = await waitForMessage(forRecipient(identifier, since, /to log in/i));
+  const { code, subject, body } = await waitForMessage(forRecipient(email, since, /recovery code/i));
   expect(subject, 'subject names the household').toContain(HOUSEHOLD);
   expect(body, 'body names the household').toContain(HOUSEHOLD);
   expect(code, 'code in the mail body').not.toBe('');
   const done = await ctx.request.post(step2.ui.action, {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    data: { method: 'code', identifier, code, csrf_token: findCsrfToken(step2.ui.nodes) },
+    data: { method: 'code', code, csrf_token: findCsrfToken(step2.ui.nodes) },
     maxRedirects: 5,
   });
   expect(done.status(), 'code accepted').toBeLessThan(400);
@@ -66,13 +66,13 @@ function seedOpts(prefix: string, kratosAdminURL: string) {
 }
 
 test.describe('ZE — email changes need a first-factor sign-in', () => {
-  test('ZE1 — a password account refreshed by code cannot change its email', async ({ browser, baseURL, kratosAdminURL }) => {
-    const seeded = await createIdentityWithPassword(seedOpts('ze.code', kratosAdminURL));
-    const target = `ze.code.${Date.now()}.new@othala.test`;
+  test('ZE1 — a password account recovered by code cannot change its email', async ({ browser, baseURL, kratosAdminURL }) => {
+    const seeded = await createIdentityWithPassword(seedOpts('ze.recovered', kratosAdminURL));
+    const target = `ze.recovered.${Date.now()}.new@othala.test`;
     const ctx = await browser.newContext();
     try {
       await loginViaJsonApi(ctx, { identifier: seeded.email, password: TEST_PASSWORD }, baseURL);
-      await codeLogin(ctx, baseURL, seeded.email, true);
+      await recoverByCode(ctx, baseURL, seeded.email);
 
       const before = await storedTraits(kratosAdminURL, seeded.id);
       const since = Date.now();
@@ -87,12 +87,12 @@ test.describe('ZE — email changes need a first-factor sign-in', () => {
     }
   });
 
-  test('ZE3 — an account with no password or passkey changes its email after a code sign-in', async ({ browser, baseURL, kratosAdminURL }) => {
+  test('ZE3 — an account with no password or passkey reaches settings by recovery and changes its email', async ({ browser, baseURL, kratosAdminURL }) => {
     const seeded = await createIdentityCodeOnly(seedOpts('ze.keyless', kratosAdminURL));
     const target = `ze.keyless.${Date.now()}.new@othala.test`;
     const ctx = await browser.newContext();
     try {
-      await codeLogin(ctx, baseURL, seeded.email, false);
+      await recoverByCode(ctx, baseURL, seeded.email);
       const before = await storedTraits(kratosAdminURL, seeded.id);
       expect((await submitProfile(ctx, baseURL, { ...before, email: target })).status).toBe(200);
       expect((await storedTraits(kratosAdminURL, seeded.id)).email).toBe(target);
