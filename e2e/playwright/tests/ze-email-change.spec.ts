@@ -3,8 +3,9 @@
 
 import type { BrowserContext } from 'playwright-core';
 import { test, expect } from '../fixtures';
-import { createIdentityCodeOnly, createIdentityWithPassword, readIdentity, TEST_PASSWORD } from '../actions/identity';
-import { findCsrfToken, loginViaJsonApi } from '../actions/login';
+import { createIdentityCodeOnly, createIdentityWithPassword, readIdentity } from '../actions/identity';
+import { findCsrfToken } from '../actions/login';
+import { getSession } from '../actions/session';
 import { forRecipient, HOUSEHOLD, waitForMessage } from '../actions/mail';
 
 const EMAIL_CHANGE_REFUSAL = 'To change an email address, sign in again with your passkey or password.';
@@ -52,7 +53,9 @@ async function recoverByCode(ctx: BrowserContext, baseURL: string, email: string
     data: { method: 'code', code, csrf_token: findCsrfToken(step2.ui.nodes) },
     maxRedirects: 5,
   });
-  expect(done.status(), 'code accepted').toBeLessThan(400);
+  // A JSON client gets the browser redirect as a 422 once the code is accepted; the session is the proof.
+  expect([200, 422], `code answer ${done.status()}`).toContain(done.status());
+  expect(await getSession(ctx, baseURL), 'the recovery issued a session').not.toBeNull();
 }
 
 function emailNodeMessages(body: any): string[] {
@@ -71,7 +74,6 @@ test.describe('ZE — email changes need a first-factor sign-in', () => {
     const target = `ze.recovered.${Date.now()}.new@othala.test`;
     const ctx = await browser.newContext();
     try {
-      await loginViaJsonApi(ctx, { identifier: seeded.email, password: TEST_PASSWORD }, baseURL);
       await recoverByCode(ctx, baseURL, seeded.email);
 
       const before = await storedTraits(kratosAdminURL, seeded.id);
