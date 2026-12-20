@@ -1,7 +1,7 @@
 // Verdicts for the settings.after.profile web_hook: username stays fixed, and an account
 // with a passkey or password changes its emails only from a session whose newest
 // aal1 sign-in used one of them (an emailed code proves the mailbox, not the
-// person); identities with neither are unchanged. Stored identity comes from the
+// person; code sign-in is inert while #30 holds, so this reads recovery sessions today); identities with neither are unchanged. Stored identity comes from the
 // admin API, authentication_methods from the hook body; missing data on a keyed identity refuses.
 
 import type { Identity } from './types';

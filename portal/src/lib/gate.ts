@@ -128,7 +128,7 @@ export function stepUpAtLanding(
 
 /**
  * What a session asks to reach: an OIDC app by its manifest, a forward-auth group, the admin pages, or a session from
- * an emailed code (code sign-in, recovery, and the setup links the admin pages make).
+ * an emailed code (recovery and the setup links the admin pages make; code sign-in is inert while #30 holds).
  */
 export type AccessTarget = { app: ClientManifest | undefined } | { group: string } | 'admin' | 'emailed-code';
 export type AccessDecision = { allow: true } | { stepUp: true } | { deny: string };
@@ -145,7 +145,7 @@ export function isPasskeySignIn(session: SessionFacts | null | undefined): boole
  * The access policy for app sign-in, forward-auth, the admin pages and emailed codes. Apps and groups: the gate first
  * (a denial outranks a step-up), then step-up. Admin pages: aal2 within the freshness window, then the admin marker;
  * that session rule reads no identity, so the caller can settle it (identity null) before reading the admin API.
- * Emailed codes: never for an admin account, whose sign-in needs a key.
+ * Emailed codes: never for an admin account, whose sign-in needs a key (the sign-in half is inert while #30 holds).
  */
 export function decideAccess(
   identity: Identity | null | undefined,

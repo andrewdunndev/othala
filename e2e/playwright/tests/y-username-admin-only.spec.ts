@@ -112,49 +112,4 @@ test.describe('Y — username is admin-only', () => {
       await other.close();
     }
   });
-
-  test('Y4 — a refresh login by code mails the new address, not the old one', async ({ browser, baseURL, kratosAdminURL }) => {
-    const username = `refresh.code.${Date.now()}`;
-    const changed = `${username}.new@othala.test`;
-    const seeded = await createIdentityWithPassword({
-      email: `${username}@othala.test`,
-      username,
-      displayName: 'Refresh Code',
-      groups: [],
-      kratosAdminURL,
-    });
-    const ctx = await browser.newContext();
-    try {
-      await loginViaJsonApi(ctx, { identifier: seeded.email, password: TEST_PASSWORD }, baseURL);
-      const before = await storedTraits(kratosAdminURL, seeded.id);
-      expect((await submitProfile(ctx, baseURL, { ...before, email: changed })).status).toBe(200);
-
-      const refreshByCode = async (identifier: string) => {
-        const flowResp = await ctx.request.get(`${baseURL}/self-service/login/browser?refresh=true`, {
-          headers: { Accept: 'application/json' },
-          maxRedirects: 5,
-        });
-        expect(flowResp.ok(), 'refresh login flow init').toBe(true);
-        const flow = await flowResp.json();
-        return ctx.request.post(flow.ui.action, {
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          data: { method: 'code', identifier, csrf_token: findCsrfToken(flow.ui.nodes) },
-          maxRedirects: 0,
-        });
-      };
-
-      const since = Date.now();
-      const sent = await refreshByCode(changed);
-      expect(sent.status(), 'code sent').toBe(400);
-      const sentIds = ((await sent.json()).ui?.messages ?? []).map((m: { id: number }) => m.id);
-      expect(sentIds, 'code-sent message').toContain(1010014);
-      await waitForMessage(forRecipient(changed, since, /to log in/i));
-
-      const sinceOld = Date.now();
-      await refreshByCode(seeded.email);
-      await expect(waitForMessage(forRecipient(seeded.email, sinceOld, /to log in/i), 5_000)).rejects.toThrow(/Timed out/);
-    } finally {
-      await ctx.close();
-    }
-  });
 });

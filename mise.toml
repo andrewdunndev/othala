@@ -2,4 +2,4 @@
 # the CI image follow it (portal/scripts/ci-pins.test.mjs grades the match).
 [tools]
 node = "26"
-just = "1.59.0"
+just = "1.60.0"

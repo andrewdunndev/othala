@@ -295,7 +295,7 @@
           },
           "required": ["error", "settings", "recovery", "verification", "login", "registration"]
         },
-        "methods": {"type": "object", "properties": {"code": {"type": "object", "properties": {"mfa_enabled": {"const": false}}}}}
+        "methods": {"type": "object", "properties": {"code": {"type": "object", "properties": {"mfa_enabled": {"const": false}, "passwordless_enabled": {"const": false}}}}}
       },
       "required": ["flows"]
     },
