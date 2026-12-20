@@ -120,6 +120,39 @@ purity:
     bash scripts/check-ci-parity.sh
     bash scripts/check-shell.sh
 
+# the portal image's floor, a heavy local recipe (it builds with podman; CI's fast tier does not run it, and it is not in preflight): the app layers add no npm, npx, corepack or package manager (dnf, yum, rpm, microdnf) beyond what the ci-runtime-node base already ships, node is at mise.toml's major and at least the version pinned in the build stage, and the image is within a size cap. With no image argument it builds portal/Containerfile (podman, rootless; wrap in `systemd-run --user --scope -p MemoryMax=48G`), checks it and removes it by id; with one it checks that image and leaves it. Exits non-zero on any breach. The base itself ships npm, npx, dnf, yum, rpm and microdnf (listed as inherited on every run), so "no package manager" is asserted on what the app layers add, not on the whole image; removing them is a ci-runtime-node change. Cap: the image measures 352 MB on this tree (the ci-runtime-node 4.23.0 base 322 MB, the app layers 30 MB), so the default 390 MB is that plus about 10%, rounded up to a 5 MB step. Re-measure when the base is bumped.
+image-floor image="" max_mb="390":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    want=$(sed -n 's/^node = "\([0-9]*\).*/\1/p' mise.toml)
+    min=$(sed -n 's|^FROM .*library/node:\([0-9][0-9.]*\)@sha256:.* AS build$|\1|p' portal/Containerfile)
+    base=$(sed -n 's|^FROM \(registry\.gitlab\.com/dunn\.dev/pipeline/ci-runtime-node:[^ ]*\)$|\1|p' portal/Containerfile)
+    [ -n "$want" ] && [ -n "$min" ] && [ -n "$base" ] || { echo "image-floor: FAIL cannot read the node major (mise.toml), the node version or the runtime base (portal/Containerfile)"; exit 1; }
+    img="{{ image }}"
+    if [ -z "$img" ]; then
+        iid=$(mktemp); trap 'rm -f "$iid"' EXIT
+        podman build -q --layers=false --iidfile "$iid" -f portal/Containerfile . > /dev/null
+        img=$(cat "$iid"); built=$img
+        trap 'podman rmi -f "$built" > /dev/null 2>&1 || true; rm -f "$iid"' EXIT
+    fi
+    fail=0
+    # no shell guaranteed in every image, so list files from an export
+    pm='(^|/)(npm|npx|corepack|dnf|dnf5|dnf-3|yum|rpm|rpmdb|rpmbuild|microdnf)$|(^|/)node_modules/(npm|corepack)(/|$)'
+    lsfiles() { c=$(podman create "$1"); podman export "$c" | tar -tf - | sed 's|^\./||; s|/$||' | sort -u; podman rm -f "$c" > /dev/null; }
+    ifiles=$(lsfiles "$img"); bfiles=$(lsfiles "$base")
+    inherited=$(grep -E "$pm" <<< "$bfiles" | grep -E '(^|/)(npm|npx|corepack|dnf|yum|rpm|microdnf)$' | sed 's|.*/||' | sort -u | paste -sd' ' || true)
+    echo "image-floor: inherited from the base: ${inherited:-none}"
+    added=$(comm -13 <(echo "$bfiles") <(echo "$ifiles") | grep -E "$pm" || true)
+    if [ -n "$added" ]; then echo "image-floor: FAIL the app layers add npm or a package manager:"; echo "$added" | head -20; fail=1; fi
+    v=$(podman run --rm --network none -e NODE_OPTIONS= "$img" node --version)
+    case $v in v$want.*) echo "image-floor: node $v (mise.toml pins $want)" ;; *) echo "image-floor: FAIL node is $v, mise.toml pins $want"; fail=1 ;; esac
+    [ "$(printf '%s\n%s\n' "$min" "${v#v}" | sort -V | head -1)" = "$min" ] || { echo "image-floor: FAIL node $v is older than $min (the Containerfile build stage)"; fail=1; }
+    bytes=$(podman image inspect --format '{{ "{{.Size}}" }}' "$img")
+    echo "image-floor: size $((bytes / 1000000)) MB (cap {{ max_mb }} MB)"
+    [ "$bytes" -le $(( {{ max_mb }} * 1000000 )) ] || { echo "image-floor: FAIL image is over {{ max_mb }} MB"; fail=1; }
+    [ "$fail" = 0 ] && echo "image-floor: PASS"
+    exit "$fail"
+
 # the full stack from this working tree: build both images locally, then run the e2e harness
 e2e:
     #!/usr/bin/env bash
