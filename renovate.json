@@ -4,9 +4,9 @@
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
-      "description": "The portal builds on Red Hat's ubi10/nodejs image, and ci-pins.test.mjs holds mise, engines and @types/node to that image's major. Red Hat publishes no ubi10/nodejs-26 yet, so Node and its types stay below 25; drop this rule when that image ships.",
+      "description": "The portal builds on the upstream node image, and ci-pins.test.mjs holds mise, engines and @types/node to that image's major. Node and its types stay on 26, the major in mise.toml; raise this with mise.toml, the Containerfile image and the @types/node pins in one MR.",
       "matchDepNames": ["node", "@types/node"],
-      "allowedVersions": "<25"
+      "allowedVersions": "<27"
     },
     {
       "description": "Playwright's npm package and Docker image move in lockstep; the image tag can lag the npm release, so automerge stays off to stop a solo npm-only bump from landing unmatched.",
@@ -37,15 +37,15 @@
       "automerge": false
     },
     {
-      "description": "The check jobs in .gitlab-ci.yml run on the pipeline catalog's ci image; it moves with the component pins in one MR, with automerge off.",
-      "matchPackageNames": ["registry.gitlab.com/dunn.dev/pipeline/ci"],
+      "description": "The check jobs in .gitlab-ci.yml run on the pipeline catalog's ci-node image; it moves with the component pins in one MR, with automerge off.",
+      "matchPackageNames": ["registry.gitlab.com/dunn.dev/pipeline/ci-node"],
       "groupName": "pipeline catalog",
       "automerge": false
     },
     {
       "description": "@types/node tracks the Node major in mise.toml, which ci-pins grades; a newer major would type APIs the runtime lacks.",
       "matchPackageNames": ["@types/node"],
-      "allowedVersions": "<25"
+      "allowedVersions": "<27"
     }
   ]
 }
