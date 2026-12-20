@@ -4,7 +4,7 @@
   "rebaseWhen": "conflicted",
   "packageRules": [
     {
-      "description": "The portal builds on Red Hat's ubi10/nodejs image, and ci-pins.test.mjs holds mise, engines and @types/node to that image's major. Node and its types stay on 26, the major in mise.toml; raise this with mise.toml, the Containerfile image and the @types/node pins in one MR.",
+      "description": "The portal builds on the upstream node image, and ci-pins.test.mjs holds mise, engines and @types/node to that image's major. Node and its types stay on 26, the major in mise.toml; raise this with mise.toml, the Containerfile image and the @types/node pins in one MR.",
       "matchDepNames": ["node", "@types/node"],
       "allowedVersions": "<27"
     },
@@ -37,8 +37,8 @@
       "automerge": false
     },
     {
-      "description": "The check jobs in .gitlab-ci.yml run on the pipeline catalog's ci image; it moves with the component pins in one MR, with automerge off.",
-      "matchPackageNames": ["registry.gitlab.com/dunn.dev/pipeline/ci"],
+      "description": "The check jobs in .gitlab-ci.yml run on the pipeline catalog's ci-node image; it moves with the component pins in one MR, with automerge off.",
+      "matchPackageNames": ["registry.gitlab.com/dunn.dev/pipeline/ci-node"],
       "groupName": "pipeline catalog",
       "automerge": false
     },

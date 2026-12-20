@@ -19,7 +19,7 @@ node-guard:
 pipeline-node tag:
     #!/usr/bin/env bash
     set -euo pipefail
-    for i in ci ci-runtime-node; do
+    for i in ci ci-node ci-runtime-node; do
       printf '%s: ' "$i"
       podman run --rm --entrypoint node "registry.gitlab.com/dunn.dev/pipeline/$i:{{tag}}" -p 'process.versions.node.split(".")[0]'
     done
