@@ -10,6 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Security
 
+- Sign-in by emailed code is off (`code.passwordless_enabled: false`): Kratos answered an unknown address with message 4000035 and the sign-in form and a known one with `sent_email`, message 1010014 and the code fields, so a visitor could tell whether an address has an account (#30). Recovery and verification by code stay and answer both alike. `just check` fails if the setting is turned on, and the e2e spec ZS-login compares a known and an unknown address on the login flow.
 - The portal serves `/robots.txt` with `User-agent: *` and `Disallow: /`; it answered 404, so crawlers indexed the sign-in and recovery pages. `just boot` requests it.
 - `/_image` answers 404 for every request. No page uses `astro:assets`, and the stock endpoint loaded sharp for any unauthenticated request (500 here) and served SVG as `text/html` or `text/javascript` for `f=html` and `f=js`. The server bundle no longer contains sharp (`just boot` asserts both).
 
@@ -28,6 +29,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Removed
 
+- Sign-in by emailed code: the login page no longer offers "Email me a sign-in code" and the K1, V1 and Y4 e2e cases that exercised it are gone. An account with no passkey signs in with its password and recovers with a code. An account created from an enrollment link that never added a password or a passkey has no way to sign in but recovery by code, and must use it each time until it adds one (nothing in Kratos can require the credential before the enrollment ends); the operator must check production for such accounts. Password sign-in timing still shows whether an address has a password (Kratos v26.2.0, recorded in SECURITY.md). Re-enable `code.passwordless_enabled` only with the replacement stack; the `login.after.code` gate and the `login_code` mail templates stay for that day.
 - The portal no longer depends on `tailwindcss`, `@tailwindcss/vite` or the darwin-only `@rollup/rollup-darwin-arm64`: nothing used them, the built CSS is byte-identical, and the production install drops 21 packages. `@dunn.dev/reference` is a devDependency, since only the build reads it. `just purity` fails if Tailwind returns to `portal/`.
 
 ### Fixed

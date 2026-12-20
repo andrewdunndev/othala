@@ -9,7 +9,7 @@ Rulings a change must not reverse. The reasoning is in git history; the enforcer
 - Admin authority is the boolean `metadata_admin.admin`, never a group or an env allowlist; the portal is its only validator. Enforced by `portal/src/lib/metadata-admin.ts`, `portal/src/lib/identity-facts.test.ts`.
 - Entry comes only from a manifest's access binding, admins included; a group's type comes from its binding, never its name; role is the highest-ranked declared role over all held groups. Enforced by `portal/scripts/gate-property.test.mjs`, `e2e/playwright/tests/t-access-model.spec.ts`.
 - `sub` is the durable link key; username is the first-link key, admin-only to change; email is never a link key. Enforced by `e2e/playwright/tests/y-username-admin-only.spec.ts`.
-- Passkey primary, email code above password, password kept for break-glass. Enforced by `e2e/playwright/tests/k-email-code-login.spec.ts`; the tier order is UNENFORCED.
+- Passkey primary, password the fallback; no sign-in by emailed code (#30: Kratos answers an unknown address differently on that path, so `code.passwordless_enabled` stays false until the replacement stack). Enforced by `portal/scripts/ory-config.test.mjs`, `contract/kratos.schema.json` and `e2e/playwright/tests/zs-no-account-enumeration.spec.ts`; the tier order is UNENFORCED. Code stays for recovery and verification.
 - No self-registration; an admin creates the identity with no credentials and mints link and code together; no admin-set password. Enforced by `portal/src/lib/admin-api.ts`, `portal/scripts/admin-api-create.test.mjs`.
 - No in-app TLS or in-pod mTLS; isolation is the boundary. UNENFORCED.
 - Consent skip is per client in its manifest, never a server default. Enforced by `portal/src/lib/oauth2-handlers.ts`.

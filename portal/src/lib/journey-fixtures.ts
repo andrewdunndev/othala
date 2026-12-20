@@ -32,7 +32,7 @@ function base(path: string, nodes: FlowNode[], messages: FlowMessage[] = []) {
 
 export const DEV_RECOVERY_STATES = ['request', 'code', 'code-prefilled', 'code-wrong'] as const;
 export const DEV_VERIFICATION_STATES = ['request', 'code', 'code-wrong', 'done'] as const;
-export const DEV_LOGIN_STATES = ['code', 'aal2', 'wrong-password'] as const;
+export const DEV_LOGIN_STATES = ['aal2', 'wrong-password'] as const;
 export const DEV_CONSENT_STATES = ['consent', 'consent-unknown-app', 'consent-error'] as const;
 
 export const isIn = <T extends readonly string[]>(list: T, v: string | null): v is T[number] =>
@@ -119,19 +119,8 @@ export function devLogin(state: (typeof DEV_LOGIN_STATES)[number]): LoginFlow {
     node('password', 'password', 'password', { required: true }, 'Password'),
     node('password', 'method', 'submit', { value: 'password' }, 'Sign in'),
   ];
-  if (state === 'code') {
-    return {
-      ...base('/auth/login', [
-        ...primary,
-        node('code', 'code', 'text', { required: true }, 'Login code'),
-        node('code', 'method', 'submit', { value: 'code' }, 'Continue'),
-        node('code', 'resend', 'submit', { value: 'code' }, 'Resend code'),
-      ]),
-      requested_aal: 'aal1',
-    };
-  }
   return {
-    ...base('/auth/login', [...primary, node('code', 'method', 'submit', { value: 'code' }, 'Send sign-in code')], [
+    ...base('/auth/login', primary, [
       error('The provided credentials are invalid, check for spelling mistakes in your password or username, email address, or phone number.', 4000006),
     ]),
     requested_aal: 'aal1',

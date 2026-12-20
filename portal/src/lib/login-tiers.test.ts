@@ -24,10 +24,9 @@ describe('deriveLoginTiers — captured production AAL1 flow (webauthn glue scri
     expect(tiers.hasAal2Methods).toBe(false);
   });
 
-  it('derives all three primary tiers present', () => {
+  it('derives passkey and password tiers present', () => {
     const tiers = deriveLoginTiers(flow);
     expect(tiers.hasPasskey).toBe(true);
-    expect(tiers.hasCode).toBe(true);
     expect(tiers.hasPassword).toBe(true);
   });
 
@@ -196,7 +195,6 @@ describe('deriveLoginTiers — fresh AAL1 flow with no webauthn method at all', 
     expect(tiers.isAal2).toBe(false);
     expect(tiers.hasAal2Methods).toBe(false);
     expect(tiers.hasPasskey).toBe(false); // no passkey group node in this fixture
-    expect(tiers.hasCode).toBe(true);
     expect(tiers.hasPassword).toBe(true);
     expect(tiers.totpNodes).toHaveLength(0);
     expect(tiers.aal2WebauthnNodes).toHaveLength(0);

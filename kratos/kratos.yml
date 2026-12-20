@@ -66,12 +66,16 @@ selfservice:
       config:
         issuer: "${OTHALA_INSTANCE_NAME}"
 
-    # Code strategy: recovery AND passwordless email-OTP login (fallback for a device without a
-    # passkey). max_submissions: 5 bounds brute force of the 6-digit code; lifespan: 15m is the
-    # per-method validity, distinct from the login flow lifespan.
+    # Code strategy: recovery and verification only. passwordless_enabled stays false: Kratos answers an unknown
+    # address differently on the login-by-code path (message 4000035 against 1010014), which tells an unauthenticated
+    # visitor whether an address has an account (#30). It also gates code at registration and first-factor login;
+    # recovery and verification read only `enabled`. mfa_enabled stays unset (code is no second factor). Keep this off
+    # until the replacement stack lands; portal/scripts/ory-config.test.mjs fails if it is turned on.
+    # max_submissions: 5 bounds brute force of the 6-digit code; lifespan: 15m is the per-method validity, distinct
+    # from the login flow lifespan.
     code:
       enabled: true
-      passwordless_enabled: true
+      passwordless_enabled: false
       config:
         max_submissions: 5
         lifespan: 15m

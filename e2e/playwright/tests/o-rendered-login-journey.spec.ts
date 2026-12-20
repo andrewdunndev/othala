@@ -3,7 +3,7 @@
 import { test, expect } from '../fixtures';
 
 test.describe('O — Rendered anonymous login journey', () => {
-  test('O1 — anonymous AAL1 login page renders all three tiers, no AAL2 shell', async ({ page, baseURL }) => {
+  test('O1 — anonymous AAL1 login page renders the passkey and password tiers, no email-code tier, no AAL2 shell', async ({ page, baseURL }) => {
     await page.goto(`${baseURL}/auth/login`);
 
     expect(page.url(), 'O1: must land on the rendered login page with a live flow id').toMatch(/\/auth\/login\?.*flow=/);
@@ -16,11 +16,8 @@ test.describe('O — Rendered anonymous login journey', () => {
       { timeout: 15_000 },
     );
 
-    await expect(page.locator('#code-identifier'), 'O1: email-code identifier input must render').toBeVisible();
-    await expect(
-      page.locator('.code-form button.code-submit'),
-      'O1: "Send sign-in code" submit must render',
-    ).toBeVisible();
+    await expect(page.locator('#code-identifier'), 'O1: no email-code sign-in (#30)').toHaveCount(0);
+    await expect(page.locator('.code-form'), 'O1: no email-code form (#30)').toHaveCount(0);
 
     await expect(
       page.locator('.password-summary-label', { hasText: /use a password/i }),

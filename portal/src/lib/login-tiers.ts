@@ -7,7 +7,6 @@ import type { FlowNode, LoginFlow } from './types';
 
 export interface LoginTiers {
   hasPasskey: boolean;
-  hasCode: boolean;
   hasPassword: boolean;
   totpNodes: FlowNode[];
   aal2WebauthnNodes: FlowNode[];
@@ -17,8 +16,8 @@ export interface LoginTiers {
 }
 
 /**
- * Derive what the login page branches on: the three primary sign-in tiers
- * (passkey / code / password presence) and whether the flow is an AAL2
+ * Derive what the login page branches on: the two primary sign-in tiers
+ * (passkey / password presence; there is no sign-in by emailed code, #30) and whether the flow is an AAL2
  * step-up (and, if so, which second-factor method nodes it carries).
  *
  * `flow` is the landed LoginFlow object (or null — dev preview / no flow).
@@ -35,7 +34,6 @@ export interface LoginTiers {
 export function deriveLoginTiers(flow: LoginFlow | null, aal?: 'aal1' | 'aal2'): LoginTiers {
   const ui = flow?.ui;
   const hasPasskey = ui ? hasMethod(ui.nodes, 'passkey') : true;
-  const hasCode = ui ? hasMethod(ui.nodes, 'code') : true;
   const hasPassword = ui ? hasMethod(ui.nodes, 'password') : true;
 
   const totpNodes = ui ? nodesByGroup(ui.nodes, 'totp').filter((n) => asInput(n)) : [];
@@ -50,7 +48,6 @@ export function deriveLoginTiers(flow: LoginFlow | null, aal?: 'aal1' | 'aal2'):
 
   return {
     hasPasskey,
-    hasCode,
     hasPassword,
     totpNodes,
     aal2WebauthnNodes,

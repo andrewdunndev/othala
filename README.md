@@ -28,7 +28,7 @@ The app in `portal/` (Astro Node SSR) provides:
 - **an admin surface** for identities, groups, and OAuth2 clients, served on the public listener and
   gated by an admin session.
 
-Passkeys are the primary credential; email code and password are the fallbacks. Everything is
+Passkeys are the primary credential; a password is the fallback, and an emailed code recovers an account. Everything is
 configured through `OTHALA_*` environment variables, so one image serves any instance
 (see [`.env.example`](.env.example) for the full contract).
 
