@@ -170,8 +170,12 @@ e2e-upgrade:
 
 # promote, sbom and release wait on e2e. The components' own needs stop at the image
 # build, so the jobs are extended here (needs arrays replace, not merge).
+# The image's pruned node_modules no longer names the packages dist/ inlines (astro.config.mjs noExternal); the image carries
+# their SBOM as othala-bundled.cdx.json (portal/Containerfile), which syft reads only with the sbom-cataloger selected.
 sbom-othala:
   needs: [build-othala, e2e]
+  variables:
+    SYFT_SELECT_CATALOGERS: "+sbom-cataloger"
 
 create-release:
   needs:
