@@ -156,6 +156,7 @@ async function portal(files, endpoint, { clock = false, env = {} } = {}) {
   return {
     child,
     exited,
+    stderr,
     // The start-up line names the mode; every later line is a problem.
     problems: () => stderr.filter((line) => !line.startsWith('[portal:otel] enabled ') && !line.includes('unset) — no spans')),
     signIn: () => get('/auth/login?login_challenge=LEAK-login&keep=1', '01', { cookie: 'session=LEAK-cookie', authorization: 'Bearer LEAK-bearer' }),
@@ -300,9 +301,23 @@ describe.concurrent('certificate reload', { timeout: 30_000 }, () => {
       assert.equal(await app.deliver(60_000), '200 delivered');
       assert.deepEqual(server.requests.map((r) => r.subject), ['leaf-1']);
       await reported(app, [
-        `[portal:otel] TLS files not loaded (ENOENT ${files.ca}), no spans exported until they load`,
+        '[portal:otel] TLS files not loaded (ENOENT OTHALA_OTLP_TLS_CA), no spans exported until they load',
         '[portal:otel] export failed (TLS files not loaded), spans dropped since the last report: 3',
       ]);
+    });
+  });
+
+  test('a key pasted in place of its path: one line names the variable, none holds the key', () => {
+    const key = readFileSync(pem('leaf-1.key'), 'utf8');
+    const body = key.split('\n').filter((line) => line && !line.startsWith('-----'));
+    assert.ok(body.length > 0, 'the generated key has no body');
+    return scenario({ ...mount('pasted', 'leaf-1'), key }, {}, async (app) => {
+      assert.equal(await app.signIn(), '200 ok');
+      // Leaking lines are replaced, so that a failure here does not print the key either.
+      const masked = () => app.stderr.map((line) => (body.some((part) => line.includes(part)) ? '<key material>' : line));
+      await vi.waitFor(() => assert.deepEqual(masked().filter((line) => !line.startsWith('[portal:otel] enabled ')), [
+        '[portal:otel] TLS files not loaded (ENOENT OTHALA_OTLP_TLS_KEY), no spans exported until they load',
+      ]));
     });
   });
 });

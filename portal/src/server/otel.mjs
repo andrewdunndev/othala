@@ -225,7 +225,7 @@ export class ReloadingExporter {
   #stopped = false;
 
   constructor(files, build, now) {
-    this.#files = [files.ca, files.cert, files.key];
+    this.#files = [files.ca, files.cert, files.key]; // in TLS_VARS order
     this.#build = build;
     this.#now = now;
     this.#checkedAt = now();
@@ -280,7 +280,9 @@ export class ReloadingExporter {
       if (previous) this.#retire(previous);
     } catch (err) {
       const kept = this.#current ? 'keeping the current certificate' : 'no spans exported until they load';
-      log(`TLS files not loaded (${[err?.code ?? err?.message, err?.path].filter(Boolean).join(' ')}), ${kept}`);
+      // The variable's name, never its value: a key pasted in place of its path would land in the log.
+      const name = TLS_VARS[this.#files.indexOf(err?.path)];
+      log(`TLS files not loaded (${[err?.code ?? err?.message, name].filter(Boolean).join(' ')}), ${kept}`);
     }
   }
 
