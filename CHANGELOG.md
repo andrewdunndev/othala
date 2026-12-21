@@ -8,6 +8,11 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Changed
+
+- The release image is signed with the dunn.dev estate key instead of keyless (pipeline catalog 4.23.0 to 5.1.1). Verify with `cosign verify --key estate.pub --insecure-ignore-tlog=true`; [`DEPLOY.md`](DEPLOY.md#images) says where `estate.pub` is. A check by `--certificate-identity*` fails on releases from this one on; v0.24.0 and earlier stay keyless-signed. Signing still happens only on a protected tag, after e2e, before `:latest` moves.
+- The portal image's runtime base and the check jobs' image move to the catalog's 5.1.1 (`ci-runtime-node`, `ci-node`), still on Node 26.15.1.
+
 ## [0.24.0] - 2026-12-20
 
 ### Security
