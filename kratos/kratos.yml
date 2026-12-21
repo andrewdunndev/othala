@@ -415,22 +415,6 @@ secrets:
 log:
   format: json
 
-# Tracing (OpenTelemetry), opt-in: the block is OMITTED unless OTHALA_OTLP_ENDPOINT (host:port) is set.
-# OTLP is HTTP/protobuf only, Ory ignores OTEL_* env vars, insecure: true is plaintext to the
-# firewall-scoped collector, sampling_ratio 0.1 bounds volume.
-#@if OTHALA_OTLP_ENDPOINT
-tracing:
-  service_name: kratos
-  deployment_environment: production
-  provider: otel
-  providers:
-    otlp:
-      server_url: "${OTHALA_OTLP_ENDPOINT}"
-      insecure: true
-      sampling:
-        sampling_ratio: 0.1
-#@endif
-
 hashers:
   argon2:
     parallelism: 1

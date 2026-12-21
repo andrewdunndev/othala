@@ -44,3 +44,9 @@ test('.env.example documents every known setting, every required secret and ever
     if (name.startsWith('OTHALA_')) assert.ok(KNOWN_OTHALA_NAMES.includes(name), `${name} unknown`);
   }
 });
+
+test('deploy/example/othala.env.example shows every tracing setting', () => {
+  const example = readFileSync(fileURLToPath(new URL('../../deploy/example/othala.env.example', import.meta.url)), 'utf8');
+  const shown = example.split('\n').map((l) => /^# (OTHALA_OTLP_\w+)=/.exec(l)?.[1]).filter(Boolean);
+  assert.deepEqual(shown, KNOWN_OTHALA_NAMES.filter((n) => n.startsWith('OTHALA_OTLP_')));
+});

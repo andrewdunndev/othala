@@ -8,6 +8,20 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Added
+
+- The portal exports traces over mutual TLS: set `OTHALA_OTLP_TLS_CA`, `OTHALA_OTLP_TLS_CERT` and `OTHALA_OTLP_TLS_KEY` to file paths and it connects to `https://<OTHALA_OTLP_ENDPOINT>/v1/traces`, trusting that CA only. With one or two of them set, tracing is off and one stderr line names what is missing. A renewed certificate is picked up within about a minute, without a restart. `OTHALA_OTLP_HOST_NAME` sets the resource `host.name`.
+- A failed trace export writes a stderr line with the number of dropped spans, at most one a minute.
+
+### Changed
+
+- Portal trace exports are gzipped, in plaintext mode too, and up to 4096 spans (was 2048) wait while an export is in flight. `OTEL_EXPORTER_OTLP_*` variables no longer reach the exporter: before, headers, compression, timeout and TLS files set there took effect.
+- Trace redaction is one rule table (`RULES` in `portal/src/server/otel.mjs`). It now also scrubs `url.path` and `http.route` and deletes `db.statement` and `db.query.text`.
+
+### Removed
+
+- **Kratos and Hydra no longer send traces.** The `tracing` blocks are gone from `kratos/kratos.yml` and `hydra/hydra.yml`, and `OTHALA_OTLP_ENDPOINT` now turns on portal tracing only: expect the `kratos` and `hydra` services to disappear from your trace backend. Their spans carried SQL text and admin routes that Ory cannot redact. The portal's own spans still time its non-admin calls to them, and their JSON logs are unchanged. If you vendor the Ory configs, delete the block from your copy: `git diff v0.24.0..<tag> -- kratos hydra`.
+
 ## [0.24.0] - 2026-12-20
 
 ### Security
