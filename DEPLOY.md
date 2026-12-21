@@ -153,15 +153,17 @@ Both edge rate-limit zones key on `{client_ip}`: behind a load balancer, set `tr
 
 ## Images
 
-One othala image per release, signed by digest with keyless cosign. Pin tag and digest (`v*` tags are
+One othala image per release, signed by digest with the dunn.dev estate key. Pin tag and digest (`v*` tags are
 protected, not immutable), and verify first:
 
 ```sh
-cosign verify \
-  --certificate-oidc-issuer https://gitlab.com \
-  --certificate-identity-regexp '^https://gitlab\.com/dunn\.dev/othala//\.gitlab-ci\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' \
+cosign verify --key estate.pub --insecure-ignore-tlog=true \
   registry.gitlab.com/dunn.dev/othala@sha256:<digest>
 ```
+
+`estate.pub` is the estate public key, at [containers/estate.pub](https://gitlab.com/dunn.dev/pipeline/-/blob/main/containers/estate.pub) in dunn.dev/pipeline.
+v0.24.0 and earlier stay keyless-signed and do not verify with it: use the command in
+[`DEPLOY.md` at v0.24.0](https://gitlab.com/dunn.dev/othala/-/blob/v0.24.0/DEPLOY.md#images).
 
 Each release's `deploy/example/compose.yml` pins the upstream Ory digests its e2e ran; run those.
 
