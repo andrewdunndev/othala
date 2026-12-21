@@ -20,6 +20,8 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Added
 
+- `just image-floor`, a heavy local check (podman build, not in `just preflight` or the MR pipeline) on the portal image: the app layers add no npm, npx, corepack or package manager beyond what the `ci-runtime-node` base ships, node is at `mise.toml`'s major and at least the build stage's version, and the image is within a size cap (390 MB; 352 MB measured). Salvaged from !607.
+
 - CI boots the server with production dependencies only, as the image ships it, and requests routes that load its runtime packages (`check-boot`, `just boot`).
 
 ### Changed
