@@ -81,7 +81,8 @@ async function collector(identity = 'collector') {
     async (req, res) => {
       const { subject, fingerprint256 } = req.socket.getPeerCertificate();
       const { servername } = req.socket;
-      const body = gunzipSync(Buffer.concat(await Array.fromAsync(req))).toString();
+      const raw = Buffer.concat(await Array.fromAsync(req));
+      const body = (req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw).toString();
       requests.push({ url: req.url, subject: subject.CN, fingerprint256, servername, headers: req.headers, body });
       res.end('{}');
     },
@@ -148,7 +149,8 @@ async function portal(files, endpoint, { clock = false, env = {} } = {}) {
   ]);
   const get = async (path, flags, headers = {}) => {
     const traceparent = `00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-${flags}`;
-    const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { traceparent, ...headers } });
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { traceparent, ...headers } })
+      .catch((err) => assert.fail(`the portal does not answer: ${err.cause?.code ?? err}`));
     return `${res.status} ${await res.text()}`;
   };
   return {

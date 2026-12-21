@@ -61,8 +61,9 @@ test('startTelemetry: returns null without starting the SDK when the endpoint is
 test('OTEL_EXPORTER_OTLP_* in the environment changes nothing on the wire', async () => {
   const requests = [];
   const collector = http.createServer(async (req, res) => {
-    const body = Buffer.concat(await Array.fromAsync(req));
-    requests.push({ url: req.url, headers: req.headers, spans: JSON.parse(gunzipSync(body)).resourceSpans.length });
+    const raw = Buffer.concat(await Array.fromAsync(req));
+    const body = req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw;
+    requests.push({ url: req.url, headers: req.headers, spans: JSON.parse(body).resourceSpans.length });
     // Longer than the hostile timeout below.
     setTimeout(() => res.end('{}'), 50);
   });
