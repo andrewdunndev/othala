@@ -1,7 +1,7 @@
 # dunn.dev/othala -- container build + release pipeline.
 # build-othala publishes at the registry root.
-# Tags run build, e2e, promote (sign and move :latest), sbom, release; promote,
-# sbom and release wait on e2e. Pipelines exist for MRs, main, tags and web/api
+# Tags run build, e2e and the image scan, promote (sign and move :latest), sbom,
+# release; promote waits on e2e and the scan, sbom on e2e, release on promote. Pipelines exist for MRs, main, tags and web/api
 # runs; a push to a feature branch with no open MR gets no pipeline.
 # CI is the fast tier: the slow tier (build-othala and build-e2e-tester images
 # for e2e, e2e, e2e-upgrade) runs on schedule, on a web or api run with RUN_E2E=1, and
@@ -245,6 +245,18 @@ check-boot:
   rules: !reference [check-portal, rules]
   script:
     - just boot
+
+# scan-image: the vulnerability gate on the image just built (`just image-scan`). promote-image is in a later stage and
+# waits on this one, so a fixable critical leaves the image unsigned and :latest unmoved. Runs wherever build-othala does,
+# so the nightly schedule finds a new critical before a tag does. portal/scripts/ci-image-scan.test.mjs pins the wiring.
+scan-image:
+  stage: e2e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:5.1.1@sha256:1addae5f9b1c5b1be78016b335cc9d07c23f5b7548b3b9a4e9935b29d8ff299d
+  # its dotenv report carries the pushed digest
+  needs: [build-othala]
+  rules: !reference [.heavy-image-rules]
+  script:
+    - just image-scan "registry:${CONTAINER_IMAGE_NAME}@${CONTAINER_IMAGE_DIGEST}"
 
 # e2e: QEMU-runner harness, the release gate (e2e/README.md). validate.sh
 # generates secrets, brings up the compose stack, waits for health, runs smoke.sh.

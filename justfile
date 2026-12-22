@@ -153,6 +153,38 @@ image-floor image="" max_mb="390":
     [ "$fail" = 0 ] && echo "image-floor: PASS"
     exit "$fail"
 
+# the release gate on known vulnerabilities (needs network; CI's scan-image job runs it before promote-image): fails on any critical that has a fix, in the image's Fedora packages, its node binary or its npm packages, the ones dist/ inlines included. `image` is a syft source, such as registry:<ref>@sha256:... or oci-archive:<file>. It also fails when a tool is not its pinned build, when the database cannot be fetched, when the database does not know the image's Fedora release, or when the scan did not see the Fedora packages, node or the inlined packages: an empty result from a blind scan is not a pass. syft lists the packages because grype alone cannot select the cataloger that reads the image's othala-bundled.cdx.json. grype, not trivy: trivy has no Fedora data and reports nothing for it. An exception is an `ignore` entry with a reason in .grype.yaml, which grype reads from the repo root.
+image-scan image:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d); db=
+    trap '[ -z "$db" ] || kill "$db" 2>/dev/null || true; wait; rm -rf "$tmp"' EXIT
+    fail() { echo "image-scan: FAIL $*"; exit 1; }
+    fetch() { # name version sha256
+        curl -fsSL --retry 5 --retry-all-errors -o "$tmp/$1.tgz" "https://github.com/anchore/$1/releases/download/v$2/$1_$2_linux_amd64.tar.gz" || fail "cannot download $1 $2"
+        echo "$3  $tmp/$1.tgz" | sha256sum -c --quiet - || fail "the $1 $2 download does not match its pinned sha256"
+        tar -xzf "$tmp/$1.tgz" -C "$tmp" "$1"
+    }
+    fetch syft 1.58.0 8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8
+    fetch grype 0.124.0 eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
+    export SYFT_CHECK_FOR_APP_UPDATE=false GRYPE_CHECK_FOR_APP_UPDATE=false GRYPE_DB_CACHE_DIR=${GRYPE_DB_CACHE_DIR:-$tmp/db}
+    # the database is the slow part (about 2 minutes), so fetch it while syft reads the image
+    "$tmp/grype" db update -q & db=$!
+    "$tmp/syft" scan "{{ image }}" -q --select-catalogers +sbom-cataloger -o "syft-json=$tmp/sbom.json" || fail "syft could not read {{ image }}"
+    seen() { jq --arg p "$1" '[.artifacts[] | select((.purl // "") | startswith($p))] | length' "$tmp/sbom.json"; }
+    rpms=$(seen pkg:rpm/fedora/) node=$(seen pkg:generic/node@) inlined=$(seen pkg:npm/astro@)
+    [ "$rpms" -gt 0 ] && [ "$node" -gt 0 ] && [ "$inlined" -gt 0 ] || fail "blind scan: saw $rpms Fedora packages, $node node binaries and $inlined copies of astro; none may be 0"
+    wait "$db" || fail "grype could not fetch its database"
+    db=
+    # grype matches nothing, and says nothing, for a Fedora release its database does not know
+    os=$(jq -r '.distro | "\(.id):\(.versionID)"' "$tmp/sbom.json")
+    "$tmp/grype" db search --distro "$os" --pkg openssl -o json > "$tmp/os.json" || fail "the database has no advisories for $os, so the scan cannot see its packages"
+    "$tmp/grype" "sbom:$tmp/sbom.json" -q -o "json=$tmp/scan.json" || fail "grype could not scan {{ image }}"
+    jq -r '[.matches[] | select(.vulnerability.fix.state == "fixed")] | group_by(.vulnerability.severity)[] | "image-scan: \(length) fixable \(.[0].vulnerability.severity)"' "$tmp/scan.json"
+    critical=$(jq -r '[.matches[] | select(.vulnerability.fix.state == "fixed" and .vulnerability.severity == "Critical") | "\(.vulnerability.id) \(.artifact.name) \(.artifact.version), fixed in \(.vulnerability.fix.versions | join(" or "))"] | unique[]' "$tmp/scan.json")
+    [ -z "$critical" ] || fail "fixable criticals:"$'\n'"$critical"
+    echo "image-scan: PASS no fixable critical (saw $rpms Fedora packages, node and the inlined npm packages)"
+
 # the full stack from this working tree: build both images locally, then run the e2e harness
 e2e:
     #!/usr/bin/env bash

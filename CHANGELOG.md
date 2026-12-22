@@ -12,6 +12,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 - **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts, look for Passkeys "None" and Password "Not set" on a person's admin page; to help one, send a setup link, which also works while they are signed in. A household admin cannot be sent one: remove their admin access first, then send it, or follow Step D of `docs/runbooks/admin-recovery.md` if there is no other admin. Accounts with a passkey or a password see no change.
 
+### Added
+
+- A release image with a critical vulnerability that has a fix is not signed and does not become `:latest`: `just image-scan` checks its Fedora packages, node and npm packages first ([`CI.md`](CI.md)).
+
 ### Changed
 
 - OIDC sign-in, device grants included, sends such an account to `/auth/settings`; `prompt=none` gets `login_required`. `/api/forward-auth` answers it 401. A missing group is still refused first, and the ask comes before step-up.
