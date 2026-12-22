@@ -1,28 +1,49 @@
 ---
 // The ways on for a signed-in account with neither a passkey nor a password whose session is past the settings window:
-// Kratos wants a fresh sign-in before it saves, and a refresh flow offers such an account no method.
+// Kratos wants a fresh sign-in before it saves, and a refresh flow offers such an account no method. Each line must hold
+// for the account it is shown to: emailed codes and setup links are both refused for an admin (decideAccess,
+// issueRecoveryAction), so signing out would lock one out.
 
 import { browserFlows } from '../lib/kratos';
 import { signLogoutToken } from '../lib/logout';
+import { parseIdentity } from '../lib/identity-facts';
+import type { Identity } from '../lib/types';
 
 interface Props {
-  identityId?: string;
-  /** The account holds an authenticator app or security key, which alone renews the window. */
-  secondFactor: boolean;
+  /** The account from the admin API; null when it could not be read, so it may be an admin's. */
+  account: Identity | null;
 }
 
-const { identityId, secondFactor } = Astro.props;
+const { account } = Astro.props;
+const { isAdmin, hasSecondFactor } = parseIdentity(account);
 const secondStep = browserFlows.login({ aal: 'aal2', refresh: true, returnTo: '/auth/settings' });
 ---
 <div class="key-exits" data-testid="key-exits">
-  <p>This account has no passkey or password yet. To add one, sign in again. You can:</p>
-  <ul>
-    {secondFactor && <li><a href={secondStep} data-astro-reload>Use your authenticator app or security key</a>.</li>}
-    <li>Sign out here, then get a new code by email.</li>
-    <li>Ask a household admin for a setup link. It works without signing out.</li>
-  </ul>
-  <form method="POST" enctype="application/x-www-form-urlencoded" action="/auth/logout" data-astro-reload>
-    <input type="hidden" name="csrf_token" value={identityId ? signLogoutToken(identityId) : ''} />
-    <button type="submit" class="button button-primary">Sign out</button>
-  </form>
+  {account === null ? (
+    <>
+      <p>This account has no passkey or password yet, and we could not look it up to say how to add one. Try again in a minute.</p>
+      <a class="button button-primary" href="/auth/settings" data-astro-reload>Try again</a>
+    </>
+  ) : (
+    <>
+      <p>This account has no passkey or password yet. {isAdmin ? 'To add one:' : 'To add one, sign in again. You can:'}</p>
+      <ul>
+        {hasSecondFactor && <li><a href={secondStep} data-astro-reload>Use your authenticator app or security key</a>.</li>}
+        {isAdmin ? (
+          <li>Ask another household admin to remove your admin access, then send you a setup link. If there is no other admin, ask whoever runs the server.</li>
+        ) : (
+          <>
+            <li>Sign out here, then get a new code by email.</li>
+            <li>Ask a household admin for a setup link. It works without signing out.</li>
+          </>
+        )}
+      </ul>
+      {!isAdmin && (
+        <form method="POST" enctype="application/x-www-form-urlencoded" action="/auth/logout" data-astro-reload>
+          <input type="hidden" name="csrf_token" value={signLogoutToken(account.id)} />
+          <button type="submit" class="button button-primary">Sign out</button>
+        </form>
+      )}
+    </>
+  )}
 </div>

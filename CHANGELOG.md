@@ -10,7 +10,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Upgrade notes
 
-- **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts, look for Passkeys "None" and Password "Not set" on a person's admin page; to help one, send a setup link, which also works while they are signed in. Accounts with a passkey or a password see no change.
+- **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts, look for Passkeys "None" and Password "Not set" on a person's admin page; to help one, send a setup link, which also works while they are signed in. A household admin cannot be sent one: remove their admin access first, then send it, or follow Step D of `docs/runbooks/admin-recovery.md` if there is no other admin. Accounts with a passkey or a password see no change.
 
 ### Changed
 
@@ -20,7 +20,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Fixed
 
-- An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin.
+- An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin. A household admin, who can use neither code nor link, is told to ask another admin to remove their admin access first, or whoever runs the server. Until then Account offers only the changes that still save.
 - The admin page of a person with no password said Password "Set".
 
 ## [0.25.0] - 2026-12-21

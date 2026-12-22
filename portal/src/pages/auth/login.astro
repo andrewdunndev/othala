@@ -104,13 +104,11 @@ const { hasPasskey, hasPassword, totpNodes, aal2WebauthnNodes, lookupNodes, isAa
 // A refresh that offers nothing to sign in with: the session's account has neither a passkey nor a password.
 const stuck = flow?.refresh === true && !isAal2 && !hasPasskey && !hasPassword;
 const stuckId = stuck ? session?.identity?.id : undefined;
-const stuckSecondFactor = stuckId
-  ? await getIdentity(stuckId).then((i) => parseIdentity(i).hasSecondFactor, () => false)
-  : false;
+const stuckAccount = stuckId ? await getIdentity(stuckId).catch(() => null) : null;
 ---
 <FocusPage
   back={{ href: '/', label: 'Home' }}
-  title={isAal2 ? 'One more step' : stuck ? 'Sign in again' : 'Sign in'}
+  title={isAal2 ? 'One more step' : stuck ? 'Add a passkey or a password' : 'Sign in'}
   lede={isAal2
     ? totpNodes.length > 0
       ? 'Enter the code from your authenticator app to finish signing in.'
@@ -129,7 +127,7 @@ const stuckSecondFactor = stuckId
 
   <section class="panel focus-card">
 
-    {stuck && <KeyExits identityId={stuckId} secondFactor={stuckSecondFactor} />}
+    {stuck && <KeyExits account={stuckAccount} />}
 
     {/* ── AAL2 STEP-UP ─────────────────────────────────────────────────── */}
     {/* One form per second-factor method, posting to ui.action; the primary tiers are hidden. */}
