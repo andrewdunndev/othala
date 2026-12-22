@@ -122,14 +122,19 @@ Each names its enforcer and the test that fails if it stops working.
   `e2e/playwright/tests/p-eviction.spec.ts`.
 - **Telemetry carries no secrets.** `portal/src/server/otel.mjs` scrubs session
   cookies, CSRF tokens, bearer headers, challenge ids and one-time codes out of
-  spans before export. Test: `portal/scripts/otel-redaction.test.mjs`.
+  spans before they are queued for export; `RULES` there is the whole contract. Tests:
+  `portal/scripts/otel-redaction.test.mjs` proves each rule is needed,
+  `portal/scripts/otel-mtls.test.mjs` reads what reaches a collector. Kratos and Hydra do not
+  trace: their spans carry SQL text and admin routes, and Ory has no hook to redact them
+  (`portal/scripts/ory-config.test.mjs`).
 
 ## Accepted risks
 
 - **Plaintext inside the trusted host.** Both Postgres DSNs set
-  `sslmode=disable` and both tracing exporters set `insecure: true`
-  (`kratos/kratos.yml`, `hydra/hydra.yml`). Each assumes the hop stays inside one
-  pod on one host; on a segmented network, fix them before deploying.
+  `sslmode=disable` (`kratos/kratos.yml`, `hydra/hydra.yml`), and the portal exports
+  redacted spans over plaintext HTTP when `OTHALA_OTLP_ENDPOINT` is set without the
+  `OTHALA_OTLP_TLS_*` paths. Each assumes the hop stays inside one
+  pod on one host; on a segmented network, fix the DSNs before deploying and set the TLS paths.
 - **The CSP carries no `script-src`** (`portal/src/middleware.ts`), so an XSS in the
   portal is not contained by CSP. Why: `site/src/content/docs/guides/hardening.md`.
 - **Rate limiting depends on a third-party Caddy module.** A binary built without

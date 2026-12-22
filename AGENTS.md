@@ -54,7 +54,7 @@ authority on which job runs when.
 - **Env belongs in one module** (`portal/src/lib/config.ts`): throw in
   production, default with a warning in dev. The surface is identity
   (`OTHALA_PUBLIC_URL`, `OTHALA_APEX`, `OTHALA_INSTANCE_NAME`),
-  `OTHALA_CONTACT_RECIPIENT`, secrets, optional `OTHALA_OTLP_ENDPOINT`, the
+  `OTHALA_CONTACT_RECIPIENT`, secrets, optional portal tracing (`OTHALA_OTLP_*`), the
   e2e-only `OTHALA_REVOKE_SWEEP_SECONDS`, and the deployer binds (`KRATOS_ADMIN_BIND_HOST`, `HYDRA_ADMIN_BIND_HOST`,
   `PORTAL_ADMIN_BIND_HOST`); everything else is derived or a constant there.
   Only `listen.ts` (the binds, the secrets, the sweep period), `startup-env.ts`, `config-cli.ts`, `manifests.ts` and `otel.mjs` read env themselves.

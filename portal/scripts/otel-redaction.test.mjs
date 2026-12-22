@@ -1,16 +1,19 @@
-// Invariant: scrubUrl and scrubQuery redact every sensitive value and leave the rest intact.
+// Invariant: the production redactor (makeRedactor over RULES) removes every sensitive value and leaves the rest intact,
+// and every rule in the table is load-bearing: removing it leaks exactly the canaries it guards.
 
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import {
-  scrubUrl,
-  scrubQuery,
-  isAdminSpan,
-  redactAttributes,
-  RedactingSpanProcessor,
-} from '../src/server/otel.mjs';
+import { isAdminSpan, makeRedactor, RedactingSpanProcessor, RULES } from '../src/server/otel.mjs';
 
 const REDACTED = '[REDACTED]';
+const redactAttributes = makeRedactor(RULES);
+const through = (key) => (value) => {
+  const attributes = { [key]: value };
+  redactAttributes(attributes);
+  return attributes[key];
+};
+const scrubUrl = through('url.full');
+const scrubQuery = through('url.query');
 
 test('scrubUrl redacts every sensitive value in a ?-bearing http.url', () => {
   const url =
@@ -151,14 +154,14 @@ function fakeDelegate() {
 
 test('RedactingSpanProcessor DROPS an admin span (delegate.onEnd not called)', () => {
   const delegate = fakeDelegate();
-  const proc = new RedactingSpanProcessor(delegate);
+  const proc = new RedactingSpanProcessor(delegate, redactAttributes);
   proc.onEnd({ attributes: { 'http.target': '/admin/profile-gate' } });
   assert.equal(delegate.calls.onEnd.length, 0, 'admin span was forwarded');
 });
 
 test('RedactingSpanProcessor forwards a non-admin span ONCE with scrubbed attrs', () => {
   const delegate = fakeDelegate();
-  const proc = new RedactingSpanProcessor(delegate);
+  const proc = new RedactingSpanProcessor(delegate, redactAttributes);
   const span = {
     attributes: {
       'http.target': '/auth/login?token=secret&foo=bar',
@@ -186,4 +189,70 @@ test('scrubQuery redacts return_to carrying a consent challenge', () => {
   const nested = encodeURIComponent('/consent?consent_challenge=zzz999');
   const out = scrubQuery(`return_to=${nested}`);
   assert.equal(out, 'return_to=[REDACTED]');
+});
+
+// ── Every rule is load-bearing ──
+
+// canary → where it sits and the rules that guard it. A query canary needs both its param rule and its attribute rule.
+const param = (name) => ({ attributes: { 'url.full': `https://h/x?${name}=LEAK(param ${name})&keep=1` }, guards: [`query-param:${name}`, 'url-attr:url.full'] });
+const urlAttr = (key) => ({ attributes: { [key]: `${key === 'url.query' ? '' : '/x?'}token=LEAK(attr ${key})` }, guards: ['query-param:token', `url-attr:${key}`] });
+const header = (key, suffix, wrap = (v) => v) => ({ attributes: { [key]: wrap(`LEAK(header ${key})`) }, guards: [`header:${suffix}`] });
+const CANARIES = {
+  'LEAK(admin server)': { attributes: { 'url.path': '/admin/LEAK(admin server)' }, guards: ['drop-admin'] },
+  'LEAK(admin client)': { attributes: { 'url.full': 'http://kratos:4434/admin/identities/LEAK(admin client)' }, guards: ['drop-admin'] },
+  'LEAK(param token)': param('token'),
+  'LEAK(param code)': param('code'),
+  'LEAK(param state)': param('state'),
+  'LEAK(param login_challenge)': param('login_challenge'),
+  'LEAK(param consent_challenge)': param('consent_challenge'),
+  'LEAK(param logout_challenge)': param('logout_challenge'),
+  'LEAK(param flow)': param('flow'),
+  'LEAK(param return_to)': param('return_to'),
+  'LEAK(attr http.url)': urlAttr('http.url'),
+  'LEAK(attr http.target)': urlAttr('http.target'),
+  'LEAK(attr url.path)': urlAttr('url.path'),
+  'LEAK(attr http.route)': urlAttr('http.route'),
+  'LEAK(attr url.query)': urlAttr('url.query'),
+  'LEAK(header http.request.header.cookie)': header('http.request.header.cookie', 'cookie', (v) => [v]),
+  'LEAK(header http.response.header.set-cookie)': header('http.response.header.set-cookie', 'set-cookie', (v) => [v]),
+  'LEAK(header http.request.header.authorization)': header('http.request.header.authorization', 'authorization'),
+  'LEAK(header http.request.header.x-csrf-token)': header('http.request.header.x-csrf-token', 'x-csrf-token'),
+  'LEAK(header http.response.header.x-csrf-token)': header('http.response.header.x-csrf-token', 'x-csrf-token'),
+  'LEAK(db.statement)': { attributes: { 'db.statement': "SELECT 'LEAK(db.statement)'" }, guards: ['delete:db.statement'] },
+  'LEAK(db.query.text)': { attributes: { 'db.query.text': "SELECT 'LEAK(db.query.text)'" }, guards: ['delete:db.query.text'] },
+};
+
+/** The canaries still present in what the processor forwards when redacting with `rules`. */
+function leaks(rules, canaries = CANARIES) {
+  const exported = [];
+  const proc = new RedactingSpanProcessor({ onEnd: (span) => exported.push(span) }, makeRedactor(rules));
+  for (const { attributes } of Object.values(canaries)) proc.onEnd({ attributes: structuredClone(attributes) });
+  const text = JSON.stringify(exported);
+  return Object.keys(canaries).filter((canary) => text.includes(canary));
+}
+
+test('the rule table is frozen and holds 21 distinct rules', () => {
+  assert.ok(Object.isFrozen(RULES));
+  assert.equal(RULES.length, 21, 'a new rule needs a canary below, then this count');
+  assert.equal(new Set(RULES).size, 21);
+});
+
+test('no canary survives the production rules, and every canary is present without rules', () => {
+  assert.deepEqual(leaks(RULES), []);
+  assert.deepEqual(leaks([]), Object.keys(CANARIES));
+});
+
+test.each([...RULES])('without %s exactly its own canaries leak', (rule) => {
+  const guarded = Object.keys(CANARIES).filter((canary) => CANARIES[canary].guards.includes(rule));
+  assert.notDeepEqual(guarded, [], `${rule} guards no canary`);
+  assert.deepEqual(leaks(RULES.filter((r) => r !== rule)), guarded);
+});
+
+test('a canary no rule guards is reported as a leak', () => {
+  const unguarded = { 'LEAK(user agent)': { attributes: { 'user_agent.original': 'LEAK(user agent)' }, guards: [] } };
+  assert.deepEqual(leaks(RULES, { ...CANARIES, ...unguarded }), ['LEAK(user agent)']);
+});
+
+test('makeRedactor refuses a rule of an unknown kind', () => {
+  assert.throws(() => makeRedactor([...RULES, 'query-parm:token']), { message: 'unknown redaction rule query-parm:token' });
 });

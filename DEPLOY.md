@@ -46,6 +46,17 @@ For an OIDC app added later, copy only its `<CLIENT_ID>_CLIENT_SECRET` line from
 
 Any secret variable (names ending `_SECRET`, `_PASS`, `_PASSWORD` or `_URI`, optionally followed by `_CURRENT` or `_PREVIOUS`) also accepts `<VAR>_FILE`, the path of a mounted file such as `/run/secrets/csrf_secret`, instead of the value. Set one or the other: both, an empty path, an unreadable file, or an empty file stops startup. One trailing newline is stripped. Mount the file in every container that receives `secrets.env`: the config one-shot, the portal and, for the two `_PG_PASS` variables, postgres (`postgres-init.sh` honours `<VAR>_FILE` too).
 
+## Tracing
+
+Optional, and the portal's alone: `OTHALA_OTLP_ENDPOINT` names an OTLP/HTTP collector (`.env.example` documents the
+`OTHALA_OTLP_*` names). For a collector on another host, mount its CA and a client certificate and key into the `othala`
+service, readable by the image's uid 1001, and set the three `OTHALA_OTLP_TLS_*` paths. Mount the directory, not the single files: a
+renewal that replaces a file is invisible through a file mount. The certificate the collector presents must name the
+endpoint's host.
+
+Trace loss never affects sign-in, so watch the portal's stderr for `[portal:otel]` lines: they report a certificate that did not
+load and spans that were dropped (`portal/scripts/otel-mtls.test.mjs`, `portal/scripts/otel-loss.test.mjs`).
+
 ## The first admin
 
 Registration is disabled, so a new stack has no identities and nobody can sign in. Make the first admin from the

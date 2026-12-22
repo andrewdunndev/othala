@@ -1,4 +1,4 @@
-// Invariant: the shipped Ory templates carry the policy as literals, trace only when OTHALA_OTLP_ENDPOINT is set,
+// Invariant: the shipped Ory templates carry the policy as literals, never trace (only the portal does),
 // and derive CORS and WebAuthn from the identity vars; e2e alone turns the breach check off, by overlay.
 // Code emails name the household without letting its value inject template actions or HTML.
 
@@ -74,21 +74,11 @@ test('hydra: the device grant pages are portal pages under the public URL', () =
   }
 });
 
-test('tracing blocks are absent unless OTHALA_OTLP_ENDPOINT is set', () => {
-  assert.equal('tracing' in render('kratos/kratos.yml'), false);
-  assert.equal('tracing' in render('hydra/hydra.yml'), false);
-  assert.equal('tracing' in render('kratos/kratos.yml', { OTHALA_OTLP_ENDPOINT: '' }), false);
-});
-
-test('tracing blocks use the fixed provider, service name and environment', () => {
-  const env = { OTHALA_OTLP_ENDPOINT: 'alloy:4318' };
-  for (const [template, service] of [['kratos/kratos.yml', 'kratos'], ['hydra/hydra.yml', 'hydra']]) {
-    const t = render(template, env).tracing;
-    assert.equal(t.provider, 'otel');
-    assert.equal(t.service_name, service);
-    assert.equal(t.deployment_environment, 'production');
-    assert.equal(t.providers.otlp.server_url, 'alloy:4318');
-    assert.equal(t.providers.otlp.sampling.sampling_ratio, 0.1);
+test('neither Ory config has a tracing key, with OTHALA_OTLP_ENDPOINT set or not', () => {
+  for (const template of ['kratos/kratos.yml', 'hydra/hydra.yml']) {
+    for (const env of [{}, { OTHALA_OTLP_ENDPOINT: 'collector:4318' }]) {
+      assert.equal('tracing' in render(template, env), false, template);
+    }
   }
 });
 
@@ -182,12 +172,6 @@ test('render refuses DEL and the Unicode line breaks Go yaml honours', () => {
   }
 });
 
-test('the OTLP endpoint is a quoted scalar in both Ory templates', () => {
-  for (const file of ['kratos/kratos.yml', 'hydra/hydra.yml']) {
-    assert.match(readFileSync(join(root, file), 'utf8'), /server_url: "\$\{OTHALA_OTLP_ENDPOINT\}"/, file);
-  }
-});
-
 test('kratos: argon2 password hashing is bounded to a memory-hard cost', () => {
   const a = render('kratos/kratos.yml').hashers.argon2;
   assert.ok(parseInt(a.memory, 10) >= 64);
@@ -230,11 +214,8 @@ test('hydra: subject identifiers are public only', () => {
   assert.ok(types === undefined || (types.length === 1 && types[0] === 'public'));
 });
 
-test('both Postgres DSNs disable TLS and both OTLP exporters are plaintext, as documented', () => {
-  const env = { OTHALA_OTLP_ENDPOINT: 'alloy:4318' };
+test('both Postgres DSNs disable TLS, as documented', () => {
   for (const template of ['kratos/kratos.yml', 'hydra/hydra.yml']) {
-    const cfg = render(template, env);
-    assert.match(cfg.dsn, /\?sslmode=disable$/, template);
-    assert.equal(cfg.tracing.providers.otlp.insecure, true, template);
+    assert.match(render(template).dsn, /\?sslmode=disable$/, template);
   }
 });
