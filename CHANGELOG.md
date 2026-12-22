@@ -8,6 +8,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Added
+
+- A release image with a critical vulnerability that has a fix is not signed and does not become `:latest`: `just image-scan` checks its Fedora packages, node and npm packages first ([`CI.md`](CI.md)).
+
 ## [0.25.0] - 2026-12-21
 
 ### Upgrade notes
