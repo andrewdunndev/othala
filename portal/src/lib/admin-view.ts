@@ -257,8 +257,7 @@ function passkeyCount(i: Identity): number {
 export function signInMethods(i: Identity): SignInMethod[] {
   const passkeys = passkeyCount(i);
   const keys = parseIdentity(i).securityKeys;
-  const password = configOf(i, 'password');
-  const passwordSet = password !== undefined && (Object.keys(password).length === 0 || Boolean(password.hashed_password));
+  const passwordSet = parseIdentity(i).hasPassword;
   const totp = parseIdentity(i).authenticator;
   const codes = configOf(i, 'lookup_secret') !== undefined;
   return [
@@ -279,11 +278,19 @@ export interface PersonLimits {
   deactivate: string | null;
 }
 
+/** What an account still lacks before it can be a household admin, or null. Shared by the page and the action. */
+export function adminNeeds(i: Identity): string | null {
+  const { firstFactorKey, hasSecondFactor } = parseIdentity(i);
+  const missing = [...(firstFactorKey ? [] : ['a passkey or password']), ...(hasSecondFactor ? [] : ['an authenticator app or security key'])];
+  return missing.length > 0 ? missing.join(' and ') : null;
+}
+
 /** The refusals the server would give, as reasons the page shows instead of the action. */
 export function personLimits(i: Identity, o: { first: string; isSelf: boolean; lastAdmin: boolean }): PersonLimits {
   const only = o.isSelf ? "You're the only household admin." : `${o.first} is the only household admin.`;
+  const needs = adminNeeds(i);
   return {
-    grant: parseIdentity(i).hasSecondFactor ? null : `Needs an authenticator app or security key first. Send a setup link so ${o.first} can add one.`,
+    grant: needs === null ? null : `Needs ${needs} first. Send a setup link so ${o.first} can add what is missing.`,
     revoke: o.lastAdmin ? `${only} Make someone else an admin first.` : null,
     deactivate: o.isSelf
       ? "You can't turn off your own sign-in. Ask another admin."

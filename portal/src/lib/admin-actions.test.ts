@@ -608,6 +608,25 @@ describe('grantAdminAction', () => {
   });
 });
 
+describe('grantAdminAction needs a passkey or password too', () => {
+  const bare = identity({ password: false });
+  it.each([
+    ['an authenticator app only', withTotp(bare), 'Admins need a passkey or password set up first.'],
+    ['nothing', bare, 'Admins need a passkey or password and an authenticator app or security key set up first.'],
+    ['a password only', identity(), 'Admins need an authenticator app or security key set up first.'],
+  ])('refuses a target with %s, naming what is missing', async (_label, target, message) => {
+    const outcome = await grantAdminAction(fd(), makeCtx({ identity: target }));
+    expect(patchAdminMarkerMock).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ actionResult: { kind: 'error', message }, refetch: false });
+  });
+
+  it('grants one with a passkey and an authenticator app and no password', async () => {
+    const outcome = await grantAdminAction(fd(), makeCtx({ identity: withCredentials(bare, 'passkey', 'totp') }));
+    expect(patchAdminMarkerMock).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ actionResult: { kind: 'admin-granted' } });
+  });
+});
+
 describe('person page sections', () => {
   const role = (name: string) => ({ name, description: '', claimEmit: {} });
   const MANIFESTS = [
