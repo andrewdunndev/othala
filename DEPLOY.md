@@ -178,6 +178,24 @@ v0.24.0 and earlier stay keyless-signed and do not verify with it: use the comma
 
 Each release's `deploy/example/compose.yml` pins the upstream Ory digests its e2e ran; run those.
 
+A patch release may change nothing but the runtime base. Take it anyway: an image you already run is never rebuilt, so
+that release is the only way a base fix reaches you (the rule is in [`CI.md`](CI.md)).
+
+### Planned: the standalone release contract
+
+**Not in force, and none of it is built.** It describes the later release line that runs without Ory. Until a release's
+changelog says it has started, rely only on the text above.
+
+- **Tags.** `vX.Y.Z` never moves once published. `vX.Y`, `latest` and `rc` float: the newest patch of a minor, the
+  newest release, and the newest release candidate.
+- **Edge builds.** Every merge to main publishes a signed image, for testing ahead of a release and not for production.
+- **Attestations.** Each image carries its SBOM and its build provenance as cosign attestations on the digest, so one
+  tool checks the signature, the contents and the origin.
+- **Schema.** Each release runs on the database schema of the release before it (N-1), so going back one release needs no
+  restore. A release that cannot keep this is an upgrade stop: its changelog names it, and an upgrade must not skip it.
+- **Annotations.** Each image names its source, revision, version and licence in the standard OCI annotations.
+- **Support.** [`SECURITY.md`](SECURITY.md#supported-versions) lists the supported versions.
+
 ## Upgrading
 
 1. Apply the release's "Upgrade notes" from [`CHANGELOG.md`](CHANGELOG.md).
