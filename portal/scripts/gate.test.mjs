@@ -325,6 +325,7 @@ describe('step-up and elevation', () => {
     const aal1 = { authenticator_assurance_level: 'aal1' };
     const aal2 = { authenticator_assurance_level: 'aal2' };
     const optOut = { ...x, skipStepUp: true };
+    const bare = (groups = ['x-access']) => buildIdentity({ password: false, metadataAdmin: { groups } });
     const amr = (...ms) => ({ authenticator_assurance_level: 'aal1', authentication_methods: ms.map(([method, aal]) => ({ method, aal })) });
     const passkey1 = amr(['passkey', 'aal1']);
     const cases = [
@@ -371,6 +372,26 @@ describe('step-up and elevation', () => {
       ['group: not a member', member(), { group: 'y-access' }, aal1, 'deny'],
       ['group: non-canonical stored group', member(['x-access', 'Bad Name']), { group: 'x-access' }, aal1, 'deny'],
       ['group: second factor at aal1', withTotp(member()), { group: 'x-access' }, aal1, 'stepUp'],
+      ['keyless: app', bare(), { app: x }, aal1, 'enrol'],
+      ['keyless: group', bare(), { group: 'x-access' }, aal1, 'enrol'],
+      ['keyless: app, an authenticator app at aal1 enrols before it steps up', withTotp(bare()), { app: x }, aal1, 'enrol'],
+      ['keyless: group, an authenticator app at aal2', withTotp(bare()), { group: 'x-access' }, aal2, 'enrol'],
+      ['keyless: app, a security key only', withWebauthnKey(bare()), { app: x }, aal2, 'enrol'],
+      ['keyless: app, admin marker enrols before it steps up', asAdmin(bare()), { app: x }, aal1, 'enrol'],
+      ['keyless: app opt-out does not skip it', bare(), { app: optOut }, passkey1, 'enrol'],
+      ['keyless: app open to everyone', bare([]), { app: { ...x, skipAccessCheck: true } }, aal1, 'enrol'],
+      ['keyless: app, credentials not read', { ...member(), credentials: undefined }, { app: x }, aal1, 'enrol'],
+      ['keyless: group, credentials not read', { ...member(), credentials: undefined }, { group: 'x-access' }, aal1, 'enrol'],
+      ['keyless: app, denial outranks it', bare([]), { app: x }, aal1, 'deny'],
+      ['keyless: group, denial outranks it', bare([]), { group: 'x-access' }, aal1, 'deny'],
+      ['keyless: inactive identity', { ...bare(), state: 'inactive' }, { app: x }, aal1, 'deny'],
+      ['keyless: admin pages do not read it', asAdmin(bare()), 'admin', { ...aal2, fresh: true }, 'allow'],
+      ['keyless: an emailed code does not read it', bare(), 'emailed-code', null, 'allow'],
+      ['keyed: app, passkey only', withPasskey(bare()), { app: x }, aal1, 'allow'],
+      ['keyed: group, passkey only', withPasskey(bare()), { group: 'x-access' }, aal1, 'allow'],
+      ['keyed: app, passkey and an authenticator app at aal1', withTotp(withPasskey(bare())), { app: x }, aal1, 'stepUp'],
+      ['keyed: group, passkey and an authenticator app at aal1', withTotp(withPasskey(bare())), { group: 'x-access' }, aal1, 'stepUp'],
+      ['keyed: app, passwordless webauthn key only', withWebauthnKey(bare(), { passwordless: true }), { app: x }, aal1, 'allow'],
       ['admin: marker, aal2, fresh', asAdmin(member()), 'admin', { ...aal2, fresh: true }, 'allow'],
       ['admin: no marker', member(), 'admin', { ...aal2, fresh: true }, 'deny'],
       ['admin: stale aal2', asAdmin(member()), 'admin', { ...aal2, fresh: false }, 'stepUp'],

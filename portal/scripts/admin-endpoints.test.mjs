@@ -38,6 +38,13 @@ test('Kratos admin client targets http://kratos:4434 and sends no Authorization'
   assert.equal(calls[0].headers.get('authorization'), null);
 });
 
+test('getIdentity reads the password, passkey and webauthn credentials the app gate decides from', async () => {
+  const calls = capture();
+  await getIdentity('abc');
+  const asked = new URL(calls[0].url).searchParams.getAll('include_credential');
+  for (const type of ['password', 'passkey', 'webauthn']) assert.ok(asked.includes(type), `${type} is not in ${asked}`);
+});
+
 test('Hydra admin client targets http://hydra:4445 and sends no Authorization', async () => {
   setOverrides();
   const calls = capture();

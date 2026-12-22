@@ -1,7 +1,7 @@
 // GET/HEAD /api/forward-auth: Caddy `forward_auth` endpoint for non-OIDC apps; the edge passes the required group as
 // `?group=`. SECURITY-SENSITIVE, fails closed, trusts only the Kratos session and admin-managed groups, never inbound headers.
-// Status (Caddy keys on it): 200 valid session, active identity in the group; 401 no/invalid session or aal1 needing
-// step-up; 403 refused on merits (inactive, non-canonical stored group, not in the group, bad `group` param);
+// Status (Caddy keys on it): 200 valid session, active identity in the group; 401 no/invalid session, aal1 needing
+// step-up, or an account with no passkey or password (login sends it to Settings); 403 refused on merits (inactive, non-canonical stored group, not in the group, bad `group` param);
 // 503 Kratos or its admin API did not answer, so a 403 never means an outage. Login redirects are the edge's matcher.
 
 import type { APIRoute } from 'astro';
@@ -69,6 +69,10 @@ async function decide(request: Request, url: URL): Promise<Response> {
   const access = decideAccess(identity, { group }, session);
   if ('deny' in access) {
     return text(403, 'forbidden');
+  }
+
+  if ('enrol' in access) {
+    return text(401, 'unauthenticated');
   }
 
   // 5. Step-up, same rule as app sign-in: 401 sends the person to login for the second factor. With no manifest set

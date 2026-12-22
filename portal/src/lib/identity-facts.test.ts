@@ -112,6 +112,19 @@ describe('parseIdentity credentials', () => {
     expect(parseIdentity(i)).toMatchObject(want);
   });
 
+  // The two facts differ only when the read carried no credentials: the profile gate then refuses, the app gate sends to Settings.
+  it.each([
+    ['password only', identity(), true, true],
+    ['passkey only', withPasskey(bare), true, true],
+    ['passwordless webauthn key only', withWebauthnKey(bare, { passwordless: true }), true, true],
+    ['schema entries only', bare, false, false],
+    ['authenticator app and security key', withWebauthnKey(withTotp(bare)), false, false],
+    ['credentials not read', whoamiIdentity(identity()), true, false],
+    ['no identity', null, true, false],
+  ])('%s: firstFactorKey and provenKey', (_name, i, firstFactorKey, provenKey) => {
+    expect(parseIdentity(i)).toMatchObject({ firstFactorKey, provenKey });
+  });
+
   it('hasPassword needs a stored hash; missing credentials count as set', () => {
     const bare = identity({ password: false });
     expect(parseIdentity(bare).hasPassword).toBe(false);

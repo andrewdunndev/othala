@@ -28,6 +28,7 @@ export function loginRememberFor(session: Session, now: number = Date.now()): nu
 
 const LOGIN_UI_BASE = '/auth/login';
 const CONSENT_UI_BASE = '/auth/consent';
+const SETTINGS_UI = '/auth/settings';
 
 export interface Deps {
   oauth2?: Pick<
@@ -229,6 +230,12 @@ export async function handleLogin(req: Request, deps: Deps = {}): Promise<Respon
     // Log the real reason server-side; send Hydra an opaque error_description so RPs learn no group names or identity state.
     console.warn('[oauth2/login] access denied', { clientId, subject, reason: access.deny });
     return rejectLogin(d, challenge, 'access_denied', 403, device ? 'not-authorised' : undefined);
+  }
+
+  // Before the device and freshness checks: neither ask can be answered by an account with no passkey or password.
+  if ('enrol' in access) {
+    console.warn('[oauth2/login] sent to settings', { clientId, subject, reason: 'no passkey or password' });
+    return silent ? rejectLogin(d, challenge, 'login_required', 400) : redirect(SETTINGS_UI);
   }
 
   // A device grant hands a token to a machine the browser cannot see, so it takes aal2: the refresh and step-up below
