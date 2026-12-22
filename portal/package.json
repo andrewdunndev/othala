@@ -39,7 +39,7 @@
     "astro": "7.5.3",
     "esbuild": "0.28.2",
     "fast-check": "4.11.1",
-    "marked": "18.4.2",
+    "marked": "18.4.4",
     "nodemailer": "10.6.10",
     "tsx": "4.23.16",
     "typescript": "6.0.3",
