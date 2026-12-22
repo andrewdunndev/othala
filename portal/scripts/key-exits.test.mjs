@@ -202,7 +202,7 @@ describe('/auth/settings', () => {
     ['an admin with no second factor', bareAdmin, 'fresh', assertAdminExits, false],
     ['an admin with an authenticator app', withTotp(bareAdmin), 'enrolled-admin', assertAdminExits, true],
   ])(
-    'past the window with no passkey or password, the exits replace every settings form, all of which Kratos would refuse: %s',
+    'past the window with no passkey or password, the exits show, no settings form is offered, and the profile is plain text: %s',
     async (_label, who, state, expectExits, secondFactor) => {
       const html = await open(who, { state, age: 6 });
       expectExits(html, { secondFactor });

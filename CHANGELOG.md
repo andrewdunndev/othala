@@ -20,7 +20,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Fixed
 
-- An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin. A household admin, who can use neither code nor link, is told to ask another admin to remove their admin access first, or whoever runs the server. Until they do, Account shows what is set up but offers no change Kratos would refuse; the picture and signing out everywhere still work.
+- An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin. A household admin, who can use neither code nor link, is told to ask another admin to remove their admin access first, or whoever runs the server. Until the person signs in again, Account shows what is set up but offers no change Kratos would refuse; the picture and signing out everywhere still work.
 - The admin page of a person with no password said Password "Set".
 
 ## [0.25.0] - 2026-12-21
