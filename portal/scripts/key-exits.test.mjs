@@ -69,8 +69,8 @@ async function visit(page, path, { who = null, flow, age = 0, lookup = 200 } = {
   return { status: res.status, to: res.headers.get('location'), html: await res.text() };
 }
 
-const bare = identity({ id: 'id-1', password: false });
-const bareAdmin = identity({ id: 'id-1', password: false, metadataAdmin: { admin: true } });
+const bare = identity({ id: 'id-1', password: false, displayName: 'Ada L' });
+const bareAdmin = identity({ id: 'id-1', password: false, displayName: 'Ada L', metadataAdmin: { admin: true } });
 const SECOND_STEP = '/self-service/login/browser?aal=aal2&#38;refresh=true&#38;return_to=%2Fauth%2Fsettings';
 const EXIT = 'data-testid="key-exits"';
 
@@ -202,19 +202,22 @@ describe('/auth/settings', () => {
     ['an admin with no second factor', bareAdmin, 'fresh', assertAdminExits, false],
     ['an admin with an authenticator app', withTotp(bareAdmin), 'enrolled-admin', assertAdminExits, true],
   ])(
-    'past the window with no passkey or password, the exits replace every change Kratos would refuse: %s',
+    'past the window with no passkey or password, the exits replace every settings form, all of which Kratos would refuse: %s',
     async (_label, who, state, expectExits, secondFactor) => {
       const html = await open(who, { state, age: 6 });
       expectExits(html, { secondFactor });
-      // Kratos refuses every method but profile past the window, and there an email change.
-      assert.deepEqual(methods(html), ['profile']);
+      assert.deepEqual(methods(html), []);
+      assert.ok(!html.includes('action="/x"'), 'no form posts to the settings flow');
       assert.deepEqual(controls(html), []);
       assert.doesNotMatch(html, CHANGE);
-      assert.doesNotMatch(html, /type="email"/);
+      assert.doesNotMatch(html, /name="traits\.|Save profile|Save email/);
       assert.ok(!html.replaceAll('&#38;', '&').replaceAll('&amp;', '&').includes(REFRESH), 'no link to a refresh that offers nothing');
       for (const gone of [REAUTH, SENTENCE, KEEPER_SENTENCE]) assert.ok(!html.includes(gone), `${gone} is not shown`);
-      // What still works stays.
-      for (const kept of ['id="display-name"', 'Save profile', 'action="/auth/avatar"', 'form="signout-form"']) assert.ok(html.includes(kept), `${kept} is shown`);
+      // The profile is still readable, and what does not go through a settings flow stays.
+      for (const [label, text] of [['Display name', 'Ada L'], ['Username', 'ada.lovelace'], ['Email', 'ada.lovelace@othala.test'], ['Recovery email', 'None yet.']]) {
+        assert.match(html, new RegExp(`<h3>${label}</h3>\\s*<p>${text}</p>`));
+      }
+      for (const kept of ['action="/auth/avatar"', 'form="signout-form"']) assert.ok(html.includes(kept), `${kept} is shown`);
     },
   );
 

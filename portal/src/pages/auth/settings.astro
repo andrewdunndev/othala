@@ -159,6 +159,9 @@ const scripts = scriptNodes(nodes);
 const traits = identity.traits;
 const displayName = traits.displayName || traits.username || '';
 
+// The email inputs go read-only when the profile gate would refuse a change from this session (display only; the gate
+// stays the control). An unreadable identity leaves them editable and the gate decides.
+const emailLocked = stored ? emailChangeLocked(stored, session!.authentication_methods) : false;
 const isAdmin = parseIdentity(stored).isAdmin;
 const names = readPasskeyNames(stored?.metadata_admin);
 const passkeys = credentialItems(nodes, 'passkey_remove', names);
@@ -178,12 +181,10 @@ const value = (name: string) => {
 const kind = (t: string) => (t === 'error' ? 'danger' : t === 'success' ? 'success' : 'warning');
 
 const reauth = dev ? dev.reauth : privilegedLapsed(session!.authenticated_at);
-// Neither a passkey nor a password: no app opens yet (gate.ts), and past the window nothing here can be saved either.
+// Neither a passkey nor a password: no app opens yet (gate.ts). Past the window (locked) no Kratos form is offered: Kratos
+// refuses every method, and even a name change once the email is verified, which signing in by an emailed code does.
 const keyless = !dev && stored !== null && !parseIdentity(stored).provenKey;
 const locked = keyless && reauth;
-// The email inputs go read-only when the profile gate would refuse a change from this session, or Kratos would (locked).
-// Display only: the gate stays the control, and an unreadable identity leaves them editable for it to decide.
-const emailLocked = locked || (stored ? emailChangeLocked(stored, session!.authentication_methods) : false);
 const reauthHref = browserFlows.login({ refresh: true, returnTo: '/auth/settings' });
 const verifyHref = browserFlows.verification(`${publicUrl}/auth/settings`, traits.email);
 const showBackupPrompt = !locked && flow.state === 'success' && status.twoStep && !status.backupCodes;
@@ -623,7 +624,14 @@ const lookupLabel: Record<string, string> = {
           </div>
         )}
 
-        {has('profile') && hasNode('traits.recoveryEmail') && (
+        {locked && (
+          <div class="group">
+            <h3>Recovery email</h3>
+            <p>{traits.recoveryEmail || 'None yet.'}</p>
+          </div>
+        )}
+
+        {!locked && has('profile') && hasNode('traits.recoveryEmail') && (
           <div class="group">
             <h3>Recovery email</h3>
             <p>Optional second address, used if {traits.email} stops working.</p>
@@ -640,7 +648,7 @@ const lookupLabel: Record<string, string> = {
                     <span class="static-label" id="recovery-email-label">Recovery email address</span>
                     <span class="static-value" aria-labelledby="recovery-email-label">{value('traits.recoveryEmail') || <span class="static-empty">None yet</span>}</span>
                   </div>
-                  {!locked && <div class="form-actions"><a class="button button-secondary button-sm" href={reauthHref} data-astro-reload>{value('traits.recoveryEmail') ? 'Change recovery email' : 'Add a recovery email'}</a></div>}
+                  <div class="form-actions"><a class="button button-secondary button-sm" href={reauthHref} data-astro-reload>{value('traits.recoveryEmail') ? 'Change recovery email' : 'Add a recovery email'}</a></div>
                 </>
               ) : (
                 <>
@@ -664,7 +672,19 @@ const lookupLabel: Record<string, string> = {
         <AvatarEditor action="/auth/avatar" csrf={avatarToken} src={avatarSrc} name={displayName} />
       </section>
 
-      {has('profile') && (
+      {locked && (
+        <section class="panel card" id="profile" aria-labelledby="h-prof">
+          <h2 id="h-prof">Profile</h2>
+          {[['Display name', displayName], ['Username', traits.username], ['Email', traits.email]].map(([label, text]) => (
+            <div class="group">
+              <h3>{label}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {!locked && has('profile') && (
         <section class="panel card" id="profile" data-card aria-labelledby="h-prof">
           <h2 id="h-prof">Profile</h2>
           <div class="card-flash" data-flash tabindex="-1" role="status">{null}</div>
@@ -693,7 +713,7 @@ const lookupLabel: Record<string, string> = {
                 {emailLocked ? (
                   <>
                     <input type="hidden" name="traits.email" value={traits.email} />
-                    <input id="email-readonly" type="text" value={traits.email} readonly aria-describedby={locked ? undefined : 'email-hint'} />
+                    <input id="email-readonly" type="text" value={traits.email} readonly aria-describedby="email-hint" />
                   </>
                 ) : (
                   <input id="email" name="traits.email" type="email" value={value('traits.email') || traits.email} required />
@@ -703,7 +723,7 @@ const lookupLabel: Record<string, string> = {
               {verified === false && (
                 <div class="actions"><a class="button button-secondary button-sm" href={verifyHref} data-astro-reload>Send verification code</a></div>
               )}
-              {emailLocked && !locked && (
+              {emailLocked && (
                 <p id="email-hint" class="field-hint">
                   To change an email address, sign in again with your passkey or password.{' '}
                   <a href={reauthHref} data-astro-reload>Change email address</a>

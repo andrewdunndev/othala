@@ -5,7 +5,8 @@ import type { BrowserContext, Page } from '@playwright/test';
 // @ts-expect-error pg ships no types, and one UPDATE needs none
 import pg from 'pg';
 import { test, expect, adminAal2Context, computeTotp, enrollTotpSecret, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
-import { createIdentityCodeOnly, createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
+import { createIdentityCodeOnly, createIdentityWithPassword, readIdentity, TEST_PASSWORD } from '../actions/identity';
+import { adminApi } from '../actions/kratos-admin';
 import { loginViaJsonApi } from '../actions/login';
 import { forRecipient, waitForMessage } from '../actions/mail';
 import { requireEnv, walk } from '../actions/oidc';
@@ -15,6 +16,7 @@ import { getSession } from '../actions/session';
 const PROXYWATCH = 'https://proxywatch.othala.test/';
 const APP_ORIGIN = 'https://grafana.othala.test';
 const SENTENCE = 'Your apps open once you add a passkey or a password.';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const GROUPS = ['everyone', 'grafana-access', 'proxywatch-access'];
 
 const authorizeUrl = (baseURL: string) =>
@@ -82,17 +84,24 @@ async function expectAppOpens(page: Page, baseURL: string): Promise<void> {
   expect(last.searchParams.get('code'), 'with a code').toBeTruthy();
 }
 
-/** The exits are up, and the one settings form left is the profile one: Kratos would refuse every other method. */
+/** The exits are up and no settings form is offered. */
 async function expectOnlyWhatWorks(page: Page): Promise<void> {
   await expect(page.getByTestId('key-exits')).toBeVisible();
   await expect(page.getByTestId('reauth-notice')).toHaveCount(0);
-  const methods = await page.locator('input[type="hidden"][name="method"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
-  expect(methods.length, 'the profile form stays').toBeGreaterThan(0);
-  expect([...new Set(methods)], 'nothing Kratos would refuse is offered').toEqual(['profile']);
-  await expect(page.locator('[name^="passkey_"], [name^="webauthn_"], [name^="totp_"], [name^="lookup_secret_"], [name="password"], input[type="email"]')).toHaveCount(0);
-  await expect(page.getByText(/Set up authenticator app|Add (a|another) security key|Get backup codes|Make new codes|Confirm it's you/)).toHaveCount(0);
+  await expect(page.locator('[name="method"], form[action*="/self-service/settings"]'), 'no settings method is offered').toHaveCount(0);
+  await expect(page.locator('[name^="passkey_"], [name^="webauthn_"], [name^="totp_"], [name^="lookup_secret_"], [name^="traits."], [name="password"]')).toHaveCount(0);
+  await expect(page.getByText(/Set up authenticator app|Add (a|another) security key|Get backup codes|Make new codes|Save profile|Save email|Confirm it's you/)).toHaveCount(0);
   await expect(page.locator('a[href*="/self-service/login/browser?refresh=true"]'), 'no link to a refresh that offers nothing').toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save profile' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Profile' }), 'the profile stays readable').toBeVisible();
+}
+
+/** Post a display-name change, all else as stored, to a settings flow of the page's session. */
+async function saveName(page: Page, baseURL: string, traits: Record<string, string>, displayName: string): Promise<{ status: number; id?: string }> {
+  const headers = { Accept: 'application/json' };
+  const { ui } = await (await page.context().request.get(`${baseURL}/self-service/settings/browser`, { headers })).json();
+  const csrf = ui.nodes.find((n: { attributes: { name?: string } }) => n.attributes.name === 'csrf_token').attributes.value;
+  const resp = await page.context().request.post(ui.action, { headers, data: { csrf_token: csrf, method: 'profile', traits: { ...traits, displayName } } });
+  return { status: resp.status(), id: (await resp.json()).error?.id };
 }
 
 async function expectAppRefused(page: Page, baseURL: string): Promise<void> {
@@ -122,7 +131,12 @@ test('ZZG2 — the same with a passkey', async ({ page, baseURL, kratosAdminURL 
 test('ZZG3 — past the window settings and the refresh flow show the exits, and signing out for a new code ends in an open app', async ({ page, baseURL, kratosAdminURL }) => {
   const who = await createIdentityCodeOnly({ ...person('zzg3'), kratosAdminURL });
   await recover(page, baseURL, who.email);
+  const { traits } = await readIdentity(kratosAdminURL, who.id);
+  expect((await saveName(page, baseURL, traits, 'Inside Window')).status, 'inside the window a name saves').toBe(200);
   await lapse(page.context(), baseURL);
+  // Why Account offers no profile form here. If Kratos ever accepts this, the form can come back.
+  expect(await saveName(page, baseURL, traits, 'Past Window'), 'past it Kratos refuses even a name').toEqual({ status: 403, id: 'session_refresh_required' });
+  expect((await readIdentity(kratosAdminURL, who.id)).traits).toEqual({ ...traits, displayName: 'Inside Window' });
 
   const exits = page.getByTestId('key-exits');
   await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
@@ -142,6 +156,42 @@ test('ZZG3 — past the window settings and the refresh flow show the exits, and
   await recoverHere(page, who.email);
   await addPassword(page, baseURL);
   await expectAppOpens(page, baseURL);
+});
+
+test('ZZG3b — past the window the picture, the email verification and sign out everywhere still work', async ({ page, baseURL, kratosAdminURL }) => {
+  const who = await createIdentityCodeOnly({ ...person('zzg3b'), kratosAdminURL });
+  // A setup code, unlike an emailed one, leaves the email unverified, so its button is there to press.
+  const issued = await adminApi(kratosAdminURL, 'POST', 'recovery/code', { identity_id: who.id, expires_in: '1h' });
+  const { recovery_link: link, recovery_code: code } = (await issued.json()) as { recovery_link: string; recovery_code: string };
+  await page.goto(link, { waitUntil: 'networkidle' });
+  await redeem(page, code);
+  await lapse(page.context(), baseURL);
+  await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
+  await expectOnlyWhatWorks(page);
+
+  await page.locator('input[name="avatar"]').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByRole('button', { name: 'Use this picture' }).click();
+  await page.getByRole('button', { name: 'Save picture' }).click();
+  await expect.poll(async () => Boolean((await readIdentity(kratosAdminURL, who.id)).metadata_admin.avatar), { message: 'the picture is stored' }).toBe(true);
+  await page.waitForLoadState('networkidle');
+  await expectOnlyWhatWorks(page);
+
+  const since = Date.now();
+  await page.getByRole('link', { name: 'Send verification code' }).click();
+  await page.waitForURL(/\/auth\/verification\?/);
+  await page.locator('input[name="email"]').fill(who.email);
+  await page.getByRole('button', { name: 'Get a code by email' }).click();
+  const mail = await waitForMessage(forRecipient(who.email, since));
+  await page.locator('input[name="code"]').fill(mail.code);
+  await page.getByRole('button', { name: 'Verify email' }).click();
+  await expect.poll(async () => (await readIdentity(kratosAdminURL, who.id)).verifiable_addresses[0].verified, { message: 'the email is verified' }).toBe(true);
+
+  await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
+  await expectOnlyWhatWorks(page);
+  await page.locator('[data-disclose="signout-all"]').first().click();
+  await page.locator('button[form="signout-form"]').click();
+  await page.waitForURL(/\/auth\/login/);
+  expect(await getSession(page.context(), baseURL), 'every session is ended').toBeNull();
 });
 
 test('ZZG4 — past the window an authenticator app is an exit too: its code renews the window', async ({ page, baseURL, kratosAdminURL }) => {
