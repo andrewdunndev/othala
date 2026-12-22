@@ -24,8 +24,14 @@ const html = ({ flow, next = flow, saved = false, confirm = false, name = 'Old' 
     <section data-card id="recovery"><div data-flash tabindex="-1"></div>${confirm ? '<button name="lookup_secret_confirm"></button>' : ''}</section>
   </div>`;
 
+/** The browser's prompt, as the page's script finds it: it makes a key, or the person closes it. */
+let prompt: () => Promise<Credential | null>;
+const made = () => Promise.resolve({ id: 'made' } as Credential);
+const closed = () => Promise.reject(new DOMException('closed', 'NotAllowedError'));
+
 /** A fresh document, as after a navigation or a reload: only sessionStorage carries over. */
 async function load(page: PageOf): Promise<void> {
+  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create: () => prompt() } });
   document.body.innerHTML = html(page);
   vi.resetModules();
   await import('./settings-enhance');
@@ -35,9 +41,13 @@ const form = (id: string) => document.getElementById(id) as HTMLFormElement;
 const claims = () => [...document.querySelectorAll('.notice-success')].map((n) => n.textContent);
 const savedLine = () => document.querySelector('[data-flow-success]');
 
-/** Take the action the FLASH key names, the way the page offers it: a script trigger's click, or a submit. */
-function act(key: string): void {
-  if (key.endsWith('_trigger')) return document.querySelector<HTMLButtonElement>(`[name="${key}"]`)!.click();
+/** Take the action the FLASH key names, the way the page offers it: a trigger's click and its prompt, or a submit. */
+async function act(key: string): Promise<void> {
+  if (key.endsWith('_trigger')) {
+    document.querySelector<HTMLButtonElement>(`[name="${key}"]`)!.click();
+    await navigator.credentials.create().catch(() => null);
+    return;
+  }
   if (key === 'passkey_rename') return submit(form('rename'), document.querySelector<HTMLButtonElement>('[data-flash-key]')!);
   const button = document.createElement('button');
   if (key.startsWith('method:')) [button.name, button.value] = ['method', key.slice('method:'.length)];
@@ -53,8 +63,7 @@ function submit(target: HTMLFormElement, submitter: HTMLElement): void {
 beforeEach(() => {
   sessionStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
-  const refuse = () => Promise.reject(new DOMException('closed', 'NotAllowedError'));
-  Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create: refuse } });
+  prompt = made;
 });
 
 const SAVES = Object.keys(FLASH).filter((k) => k !== 'passkey_rename' && k !== 'lookup_secret_regenerate');
@@ -64,12 +73,12 @@ describe.each(SAVES)('%s', (key) => {
 
   it('is confirmed once, on the page of the flow that saved it, also straight after another save', async () => {
     await load({ flow: 'a' });
-    act(key);
+    await act(key);
     await load({ flow: 'a', next: 'b', saved: true });
     expect(claims()).toEqual([sentence]);
     expect(savedLine()).toBeNull();
 
-    act(key);
+    await act(key);
     await load({ flow: 'b', next: 'c', saved: true });
     expect(claims()).toEqual([sentence]);
 
@@ -81,7 +90,7 @@ describe.each(SAVES)('%s', (key) => {
   it('is not confirmed after a refused save: neither by the form, nor by an earlier save, nor by another flow', async () => {
     for (const next of [{ flow: 'b' }, { flow: 'a', next: 'b', saved: true }, { flow: 'z', next: 'y', saved: true }]) {
       await load({ flow: 'a', next: 'b', saved: true });
-      act(key);
+      await act(key);
       await load(next);
       expect(claims(), JSON.stringify(next)).toEqual([]);
       expect(savedLine(), 'an earlier save does not answer for this attempt').toBeNull();
@@ -89,25 +98,27 @@ describe.each(SAVES)('%s', (key) => {
   });
 });
 
-it.each(['passkey_register_trigger', 'webauthn_register_trigger'])('%s: a closed browser prompt and a reload claim nothing', async (key) => {
-  await load({ flow: 'a', next: 'b', saved: true });
-  act(key);
-  await expect(navigator.credentials.create()).rejects.toThrow('closed');
-  expect(document.querySelector('.notice-danger')?.textContent).toMatch(/^Nothing was added/);
-  await load({ flow: 'a', next: 'b', saved: true });
-  expect(claims()).toEqual([]);
-  expect(savedLine()).toBeNull();
+it.each(['passkey_register_trigger', 'webauthn_register_trigger'])('%s: a closed browser prompt claims nothing on a reload, nor on a page reached by Back and Forward', async (key) => {
+  prompt = closed;
+  // After a second save, Back shows the first saved page, whose forms post to the flow the second one already saved in.
+  for (const next of [{ flow: 'a', next: 'b', saved: true }, { flow: 'b', next: 'c', saved: true }]) {
+    await load({ flow: 'a', next: 'b', saved: true });
+    await act(key);
+    expect(document.querySelector('.notice-danger')?.textContent).toMatch(/^Nothing was added/);
+    await load(next);
+    expect(claims(), JSON.stringify(next)).toEqual([]);
+  }
 });
 
 it('new backup codes are announced where Kratos shows them unconfirmed, not after a refusal', async () => {
   const key = 'lookup_secret_regenerate';
   await load({ flow: 'a', next: 'b', saved: true });
-  act(key);
+  await act(key);
   await load({ flow: 'b', confirm: true });
   expect(claims()).toEqual([FLASH[key]]);
   for (const page of [{ flow: 'b' }, { flow: 'a', next: 'b', saved: true }, { flow: 'z', confirm: true }]) {
     await load({ flow: 'a', next: 'b', saved: true });
-    act(key);
+    await act(key);
     await load(page);
     expect(claims(), JSON.stringify(page)).toEqual([]);
   }
@@ -117,7 +128,7 @@ it('a rename is confirmed when the row shows the name that was sent, not when it
   const rename = async (sent: string, shown: string) => {
     await load({ flow: 'a' });
     document.querySelector<HTMLInputElement>('input[name="name"]')!.value = sent;
-    act('passkey_rename');
+    await act('passkey_rename');
     await load({ flow: 'z', name: shown });
     return claims();
   };

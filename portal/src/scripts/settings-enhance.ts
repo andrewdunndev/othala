@@ -3,10 +3,11 @@
 //   - a refused code (aria-invalid) takes focus and scrolls to the field, so the error is announced and in view;
 //   - a saved change writes a one-line confirmation, in house voice for the action taken, into the card that was edited
 //     and focuses it (Kratos only says "saved", so the action is remembered from the submit), but only when the page
-//     shows that this attempt landed (see `landed`): a refused save or a closed prompt leaves its action behind;
+//     shows that this attempt landed (see `landed`): a refused save leaves its action behind;
 //   - anything else scrolls back to the card that was edited.
 // The passkey and security-key ceremonies end in the script's own form.submit(), a native navigation, so they take the
-// same path. A response that is not this page (a re-sign-in) navigates for real.
+// same path; their action is remembered once the browser has made the key, so a closed prompt leaves none behind.
+// A response that is not this page (a re-sign-in) navigates for real.
 import { FLASH, LOST_KEYS, flashKey, webauthnFailure } from '../lib/settings-flash';
 import { cleanPasskeyName } from '../lib/passkey-names';
 
@@ -49,10 +50,13 @@ const landed = (edit: Edit): boolean => {
 };
 
 // Ory's scripts only console.error (passkey) or alert (security key) a failed ceremony; say it on the card, then rethrow.
-let trigger: Element | null = null;
+let trigger: HTMLButtonElement | null = null;
 const create = navigator.credentials?.create.bind(navigator.credentials);
 if (create) {
-  navigator.credentials.create = (options) => create(options).catch((err: unknown) => {
+  navigator.credentials.create = (options) => create(options).then((made) => {
+    if (trigger) remember(trigger, flashKey(trigger.name, trigger.value));
+    return made;
+  }, (err: unknown) => {
     const slot = (trigger ? cardOf(trigger) : null)?.querySelector<HTMLElement>('[data-flash]') ?? document.querySelector<HTMLElement>('[data-flash]');
     const note = document.createElement('div');
     note.className = 'notice notice-danger';
@@ -241,7 +245,7 @@ document.addEventListener('click', (e) => {
   }
 
   const t = el?.closest<HTMLButtonElement>('button[onclick]') ?? null;
-  if (t) { trigger = t; remember(t, flashKey(t.name, t.value)); }
+  if (t) trigger = t;
 }, true);
 // Opening a rename puts the cursor in the name, so typing starts at once.
 document.addEventListener('change', (e) => {
