@@ -8,24 +8,28 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
 ### Upgrade notes
 
 - **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts, look for Passkeys "None" and Password "Not set" on a person's admin page; to help one, send a setup link, which also works while they are signed in. A household admin cannot be sent one: remove their admin access first, then send it, or follow Step D of `docs/runbooks/admin-recovery.md` if there is no other admin. Accounts with a passkey or a password see no change.
 
 ### Added
 
-- A release image with a critical vulnerability that has a fix is not signed and does not become `:latest`: `just image-scan` checks its Fedora packages, node and npm packages first ([`CI.md`](CI.md)).
+- A release image with a critical vulnerability that has a fix is not signed and does not become `:latest`: `just image-scan` checks its Fedora packages, node and npm packages first, and fails too when it cannot see them or its database does not cover the image's Fedora release ([`CI.md`](CI.md)).
 
 ### Changed
 
 - OIDC sign-in, device grants included, sends such an account to `/auth/settings`; `prompt=none` gets `login_required`. `/api/forward-auth` answers it 401. A missing group is still refused first, and the ask comes before step-up.
 - Making someone a household admin also needs a passkey or a password on their account, beside the authenticator app or security key. The refusal names what is missing.
 - The sign-in page offers "Get a code by email" outside the closed password section, and the signed-out home page links it.
+- Dependencies: nothing the image ships changes. The e2e suite adds `pg` 8.23.1, for tests only.
 
 ### Fixed
 
 - An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin. A household admin, who can use neither code nor link, is told to ask another admin to remove their admin access first, or whoever runs the server. Until the person signs in again, Account shows what is set up but offers no change Kratos would refuse; the picture and signing out everywhere still work.
 - The admin page of a person with no password said Password "Set".
+- Account no longer says "Passkey added." after a refused save or a closed browser prompt. Every confirmation there (passkeys, security keys, authenticator app, backup codes, password, profile, passkey names) now shows only on the page that carries that attempt's result, and it does show after a real save: most saves used to land on a fresh page that said nothing.
 
 ## [0.25.0] - 2026-12-21
 
