@@ -130,9 +130,9 @@ export const browserFlows = {
     const qs = returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : '';
     return `/self-service/registration/browser${qs}`;
   },
-  settings(returnTo?: string): string {
-    const qs = returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : '';
-    return `/self-service/settings/browser${qs}`;
+  /** No return_to: with one, Kratos sends a completed save there without its flow, and the page cannot show it was saved. */
+  settings(): string {
+    return '/self-service/settings/browser';
   },
   recovery(returnTo?: string): string {
     const qs = returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : '';

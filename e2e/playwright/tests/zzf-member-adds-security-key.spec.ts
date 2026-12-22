@@ -60,5 +60,7 @@ test.describe('ZZF — member adds a security key', () => {
     const flash = page.locator('[data-card]').filter({ has: trigger }).locator('[data-flash]');
     await expect(flash.locator('.notice-danger'), 'the failure is said on the card that asked').toContainText('Nothing was added');
     await expect(page.locator('[data-credential="webauthn"]'), 'no key was added').toHaveCount(0);
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.locator('.notice-success'), 'a reload claims nothing was added').toHaveCount(0);
   });
 });

@@ -73,7 +73,7 @@ async function addPassword(page: Page, baseURL: string): Promise<void> {
   await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
   await page.locator('input[name="password"]').fill('zzg-fresh-pass-2026');
   await page.getByRole('button', { name: 'Save new password' }).click();
-  // The form stays open until the account has a password; the save lands on a fresh settings flow that has it closed.
+  // The form stays open until the account has a password; the saved page has it closed.
   await expect(page.locator('input[name="password"]'), 'the password is saved').toBeHidden({ timeout: 15_000 });
   await page.waitForLoadState('networkidle');
 }

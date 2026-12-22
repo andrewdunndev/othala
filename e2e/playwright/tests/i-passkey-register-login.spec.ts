@@ -49,6 +49,8 @@ test.describe('I — Passkey register → usernameless login', () => {
     await clickAndSettle(page, registerBtn);
     console.log('[I1] passkey registered, current URL:', page.url());
 
+    await expect(page.locator('#sign-in [data-flash]'), 'I1: the card says the passkey was added').toHaveText('Passkey added.');
+
     const pageText = await page.textContent('body');
     expect(
       pageText,

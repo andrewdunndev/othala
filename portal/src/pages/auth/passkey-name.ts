@@ -9,13 +9,12 @@ import { browserFlows, getSession } from '../../lib/kratos';
 import { getIdentity, patchPasskeyName } from '../../lib/admin-api';
 import { csrfRefusal } from '../../lib/csrf';
 import { applyRename, CREDENTIAL_ID_RE } from '../../lib/passkey-names';
-import { publicUrl } from '../../lib/config';
 import { RENAME_ERROR_COOKIE } from '../../lib/settings-flash';
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, redirect, cookies }) => {
-  const back = () => redirect(browserFlows.settings(`${publicUrl}/auth/settings`), 303);
+  const back = () => redirect(browserFlows.settings(), 303);
   let credentialId = '';
   const refuse = (code: string) => {
     cookies.set(RENAME_ERROR_COOKIE, `${credentialId}.${code}`, {

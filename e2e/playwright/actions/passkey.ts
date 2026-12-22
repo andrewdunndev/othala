@@ -29,7 +29,7 @@ export async function registerPasskey(page: Page, baseURL: string): Promise<void
   await clickAndSettle(page, button);
 }
 
-// The save posts, then redirects through a fresh settings flow to /auth/settings?flow=. The previous document stays current, and
+// The save posts, then redirects to /auth/settings?flow=. The previous document stays current, and
 // networkidle, until the new one commits, so neither a response event nor a load state marks the end. The saved passkey listed
 // on the settled flow URL does; a caller that navigates earlier has its goto interrupted.
 export async function clickAndSettle(page: Page, button: Locator): Promise<void> {

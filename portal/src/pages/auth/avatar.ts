@@ -5,7 +5,6 @@
 import type { APIRoute } from 'astro';
 import { browserFlows, getSession } from '../../lib/kratos';
 import { csrfRefusal } from '../../lib/csrf';
-import { publicUrl } from '../../lib/config';
 import { isBodyLimitError } from '../../lib/avatar';
 import { applyAvatarForm } from '../../lib/avatar-edit';
 import { AVATAR_FLASH_COOKIE } from '../../lib/settings-flash';
@@ -21,7 +20,7 @@ export const POST: APIRoute = async ({ request, redirect, cookies }) => {
       sameSite: 'lax',
       secure: import.meta.env.PROD,
     });
-    return redirect(browserFlows.settings(`${publicUrl}/auth/settings#picture`), 303);
+    return redirect(browserFlows.settings(), 303);
   };
 
   let session;

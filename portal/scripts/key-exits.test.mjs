@@ -1,5 +1,6 @@
 // Invariant: a signed-in account with neither a passkey nor a password is always shown a way to add one: the login page
 // sends it to Settings, and once the settings window has passed both pages name the exits instead of an ask it cannot answer.
+// Also: the settings page marks its flow, and marks a save only for Kratos's own saved message, which the script relies on.
 
 import { describe, test, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import assert from 'node:assert/strict';
@@ -260,6 +261,20 @@ describe('/auth/settings', () => {
     for (const shown of [REAUTH, ADD_PASSKEY, PASSWORD_FIELD]) assert.ok(html.includes(shown), `${shown} is shown`);
     assert.deepEqual(methods(html), ['lookup_secret', 'passkey', 'password', 'profile', 'totp', 'webauthn']);
     for (const absent of [EXIT, SENTENCE]) assert.ok(!html.includes(absent), `${absent} is not shown`);
+  });
+});
+
+describe('/auth/settings marks what scripts/settings-enhance.ts reads', () => {
+  test('the flow starts with no return_to, so Kratos sends a completed save back to that flow', async () => {
+    assert.equal((await visit('settings', '/auth/settings', { who: bare })).to, '/self-service/settings/browser');
+    assert.equal((await visit('settings', '/auth/settings?flow=gone', { who: bare })).to, '/self-service/settings/browser');
+  });
+
+  test.each([['success', true, 'Saved.'], ['welcome', false, 'signed in with your setup code'], ['fresh', false, 'Account']])('%s: marked as saved is %s', async (state, saved, shown) => {
+    const { html } = await visit('settings', '/auth/settings?flow=f', { who: bare, flow: settingsFlow(state) });
+    assert.match(html, /<div class="settings" data-flow="f"/);
+    assert.ok(html.includes(shown), `${shown} is shown`);
+    assert.equal(html.includes('data-flow-success'), saved);
   });
 });
 
