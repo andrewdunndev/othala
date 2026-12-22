@@ -100,7 +100,7 @@ async function collector(identity = 'collector') {
   };
 }
 
-// /auth/login calls an admin and a non-admin path, as the portal calls Ory; /flush exports what is queued.
+// /auth/login calls an admin and a non-admin path over node:http, which the instrumentation patches; /flush exports what is queued.
 const CHILD = `(async () => {
   let clock = 0;
   if (process.env.TEST_OTLP) {
@@ -261,6 +261,16 @@ describe.concurrent('export over mutual TLS', { timeout: 30_000 }, () => {
       assert.deepEqual(server.requests, []);
       await reported(app, [`[portal:otel] export failed (${code}), spans dropped since the last report: 3`]);
       assert.equal(await app.signIn(), '200 ok');
+    }));
+
+  test.each([
+    ['signed by another CA', { identity: 'impostor' }, 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'],
+    ['for another host name', { host: '127.0.0.1' }, 'ERR_TLS_CERT_ALTNAME_INVALID'],
+  ])('NODE_TLS_REJECT_UNAUTHORIZED=0 does not admit a collector certificate %s', (name, options, code) =>
+    scenario(mount(`env-${name.replaceAll(' ', '-')}`, 'leaf-1'), { ...options, env: { NODE_TLS_REJECT_UNAUTHORIZED: '0' } }, async (app, server) => {
+      assert.equal(await app.deliver(), '200 lost');
+      assert.deepEqual(server.requests, []);
+      await vi.waitFor(() => assert.ok(app.stderr.includes(`[portal:otel] export failed (${code}), spans dropped since the last report: 3`), app.stderr.join('\n')));
     }));
 });
 

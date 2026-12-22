@@ -37,6 +37,8 @@ export const RULES = Object.freeze([
   'query-param:login_challenge',
   'query-param:consent_challenge',
   'query-param:logout_challenge',
+  'query-param:device_challenge',
+  'query-param:user_code',
   'query-param:flow',
   // return_to can carry a nested URL that itself holds a challenge id.
   'query-param:return_to',
@@ -198,7 +200,8 @@ export function otlpExporter(url, tls = null) {
       headers: {},
       compression: 'gzip',
       timeoutMillis: EXPORT_TIMEOUT_MS,
-      httpAgentOptions: { ...tls, keepAlive: true },
+      // Set, not left to default: NODE_TLS_REJECT_UNAUTHORIZED=0 changes the default.
+      httpAgentOptions: { ...tls, keepAlive: true, rejectUnauthorized: true },
     });
   } finally {
     Object.assign(process.env, Object.fromEntries(hidden));

@@ -206,6 +206,8 @@ const CANARIES = {
   'LEAK(param login_challenge)': param('login_challenge'),
   'LEAK(param consent_challenge)': param('consent_challenge'),
   'LEAK(param logout_challenge)': param('logout_challenge'),
+  'LEAK(param device_challenge)': param('device_challenge'),
+  'LEAK(param user_code)': param('user_code'),
   'LEAK(param flow)': param('flow'),
   'LEAK(param return_to)': param('return_to'),
   'LEAK(attr http.url)': urlAttr('http.url'),
@@ -231,10 +233,10 @@ function leaks(rules, canaries = CANARIES) {
   return Object.keys(canaries).filter((canary) => text.includes(canary));
 }
 
-test('the rule table is frozen and holds 21 distinct rules', () => {
+test('the rule table is frozen and holds 23 distinct rules', () => {
   assert.ok(Object.isFrozen(RULES));
-  assert.equal(RULES.length, 21, 'a new rule needs a canary below, then this count');
-  assert.equal(new Set(RULES).size, 21);
+  assert.equal(RULES.length, 23, 'a new rule needs a canary below, then this count');
+  assert.equal(new Set(RULES).size, 23);
 });
 
 test('no canary survives the production rules, and every canary is present without rules', () => {

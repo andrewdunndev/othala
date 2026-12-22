@@ -8,21 +8,32 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-21
+
+### Upgrade notes
+
+- **Kratos and Hydra traces stop.** `OTHALA_OTLP_ENDPOINT` now turns on portal tracing only. If you vendor `kratos.yml` or `hydra.yml`, delete the `tracing` block from your copy before you point the endpoint at a TLS collector: that block sends plaintext.
+- **Old signature checks fail.** This release is signed with the dunn.dev estate key, not keyless, so a `cosign verify` with `--certificate-identity*` rejects it. Switch to the command in [`DEPLOY.md`](DEPLOY.md#images) before you move the pin; v0.24.0 and earlier still need the old one.
+- **`OTEL_EXPORTER_OTLP_*` no longer reaches the exporter.** Headers, compression, timeout and TLS files set that way are ignored. For TLS, set the three `OTHALA_OTLP_TLS_*` paths; the other settings have no replacement.
+- **Before a rollback to v0.24.0, unset the new names.** v0.24.0 refuses `OTHALA_OTLP_TLS_CA`, `OTHALA_OTLP_TLS_CERT`, `OTHALA_OTLP_TLS_KEY` and `OTHALA_OTLP_HOST_NAME` as unknown settings and does not start.
+
 ### Added
 
-- The portal exports traces over mutual TLS: set `OTHALA_OTLP_TLS_CA`, `OTHALA_OTLP_TLS_CERT` and `OTHALA_OTLP_TLS_KEY` to file paths and it connects to `https://<OTHALA_OTLP_ENDPOINT>/v1/traces`, trusting that CA only. With one or two of them set, tracing is off and one stderr line names what is missing. A renewed certificate is picked up within about a minute, without a restart. `OTHALA_OTLP_HOST_NAME` sets the resource `host.name`.
+- The portal exports traces over mutual TLS: set `OTHALA_OTLP_TLS_CA`, `OTHALA_OTLP_TLS_CERT` and `OTHALA_OTLP_TLS_KEY` to file paths and it connects to `https://<OTHALA_OTLP_ENDPOINT>/v1/traces`, trusting that CA only, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says. With one or two of them set, tracing is off and one stderr line names what is missing. A renewed certificate is picked up within about a minute, without a restart. `OTHALA_OTLP_HOST_NAME` sets the resource `host.name`.
 - A failed trace export writes a stderr line with the number of dropped spans, at most one a minute.
+- `just image-floor`, a heavy local check (podman build, not in `just preflight` or the MR pipeline) on the portal image: the app layers add no npm, npx, corepack or package manager beyond what the `ci-runtime-node` base ships, node is at `mise.toml`'s major and at least the build stage's version, and the image is within a size cap (390 MB; 352 MB measured). Salvaged from !607.
 
 ### Changed
 
-- The release image is signed with the dunn.dev estate key instead of keyless (pipeline catalog 4.23.0 to 5.1.1). Verify with `cosign verify --key estate.pub --insecure-ignore-tlog=true`; [`DEPLOY.md`](DEPLOY.md#images) says where `estate.pub` is. A check by `--certificate-identity*` fails on releases from this one on; v0.24.0 and earlier stay keyless-signed. Signing still happens only on a protected tag, after e2e, before `:latest` moves.
+- The release image is signed with the dunn.dev estate key instead of keyless (pipeline catalog 4.23.0 to 5.1.1). Verify with `cosign verify --key estate.pub --insecure-ignore-tlog=true`; [`DEPLOY.md`](DEPLOY.md#images) says where `estate.pub` is. A check by `--certificate-identity*` fails on releases from this one on; v0.24.0 and earlier stay keyless-signed. The release image is still signed only on a protected tag, after e2e, before `:latest` moves.
 - The portal image's runtime base and the check jobs' image move to the catalog's 5.1.1 (`ci-runtime-node`, `ci-node`), still on Node 26.15.1.
+- Dependencies: astro 7.5.3, `@astrojs/node` 11.2.2, nodemailer 10.6.10.
 - Portal trace exports are gzipped, in plaintext mode too, and up to 4096 spans (was 2048) wait while an export is in flight. `OTEL_EXPORTER_OTLP_*` variables no longer reach the exporter: before, headers, compression, timeout and TLS files set there took effect.
-- Trace redaction is one rule table (`RULES` in `portal/src/server/otel.mjs`). It now also scrubs `url.path` and `http.route` and deletes `db.statement` and `db.query.text`.
+- Trace redaction is one rule table (`RULES` in `portal/src/server/otel.mjs`). It now also scrubs the `device_challenge` and `user_code` query values, reads `url.path` and `http.route`, and deletes `db.statement` and `db.query.text`.
 
 ### Removed
 
-- **Kratos and Hydra no longer send traces.** The `tracing` blocks are gone from `kratos/kratos.yml` and `hydra/hydra.yml`, and `OTHALA_OTLP_ENDPOINT` now turns on portal tracing only: expect the `kratos` and `hydra` services to disappear from your trace backend. Their spans carried SQL text and admin routes that Ory cannot redact. The portal's own spans still time its non-admin calls to them, and their JSON logs are unchanged. If you vendor the Ory configs, delete the block from your copy: `git diff v0.24.0..<tag> -- kratos hydra`.
+- **Kratos and Hydra no longer send traces.** The `tracing` blocks are gone from `kratos/kratos.yml` and `hydra/hydra.yml`, and `OTHALA_OTLP_ENDPOINT` now turns on portal tracing only: expect the `kratos` and `hydra` services to disappear from your trace backend. Their spans carried SQL text and admin routes that Ory cannot redact. The portal's calls to them have no span either: it uses `fetch`, which the HTTP instrumentation does not cover. Their JSON logs are unchanged. If you vendor the Ory configs, delete the block from your copy: `git diff v0.24.0..<tag> -- kratos hydra`.
 
 ## [0.24.0] - 2026-12-20
 
@@ -35,8 +46,6 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 - `/_image` answers 404 for every request. No page uses `astro:assets`, and the stock endpoint loaded sharp for any unauthenticated request (500 here) and served SVG as `text/html` or `text/javascript` for `f=html` and `f=js`. The server bundle no longer contains sharp (`just boot` asserts both).
 
 ### Added
-
-- `just image-floor`, a heavy local check (podman build, not in `just preflight` or the MR pipeline) on the portal image: the app layers add no npm, npx, corepack or package manager beyond what the `ci-runtime-node` base ships, node is at `mise.toml`'s major and at least the build stage's version, and the image is within a size cap (390 MB; 352 MB measured). Salvaged from !607.
 
 - CI boots the server with production dependencies only, as the image ships it, and requests routes that load its runtime packages (`check-boot`, `just boot`).
 
