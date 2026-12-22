@@ -86,6 +86,14 @@ admin does not imply access. A group's *type* is a property of its bindings, nev
 Steps 2 and 3 sit above the escape hatch because they are facts about the identity, not one app's
 binding; no manifest may waive them.
 
+**A passkey or a password comes before any app.** Once that gate admits, `decideAccess` (same file)
+refuses to open an app for an account that holds neither: it signed in by a recovery or setup code. OIDC sign-in sends the
+person to `/auth/settings` to add one, `prompt=none` gets `login_required`, and forward-auth answers 401,
+which `/auth/login` turns into the same page. A denial comes first and step-up after. Credentials the identity read did
+not carry count as absent. Settings and sign-out stay open, as does recovery except for an admin, whose emailed codes are
+refused; app sessions and refresh tokens already issued run on. Consent re-checks state and group but not the key: every new
+authorize request passes the login handler first, so only a login accepted just before the upgrade that brought this gate gets by it.
+
 **The group-name policy.** `GROUP_RE` in `portal/src/lib/access-groups.ts` is the one canonical form
 a group name may take anywhere in the app. No prefix is required; one definition lets every
 group comparison use raw strings. Every write path enforces it (`validateGroups` in
@@ -125,7 +133,7 @@ The body is advisory; the edge keys on the status.
 | Status | Meaning |
 |---|---|
 | **200** | Allow. |
-| **401** | No usable session, or aal2 step-up due. |
+| **401** | No usable session, aal2 step-up due, or an account with neither a passkey nor a password. |
 | **403** | Refused, either on the merits (inactive identity, a non-canonical stored group, or a group miss) or for a missing or malformed `group` parameter. 403 does not mean one thing. |
 | **503** | Kratos or its admin API did not answer. |
 

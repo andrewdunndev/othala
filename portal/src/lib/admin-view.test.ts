@@ -161,6 +161,17 @@ describe('signInMethods', () => {
   });
 });
 
+describe('the password row', () => {
+  const row = (i: ReturnType<typeof identity>) => signInMethods(i).find((m) => m.key === 'password');
+
+  it('says Not set for the entry Kratos keeps on an account with no password', () => {
+    for (const i of [identity({ password: false }), withCredential(identity(), 'password', { use_password_migration_hook: false })]) {
+      expect(row(i)).toMatchObject({ value: 'Not set', enrolled: false });
+    }
+    expect(row(identity())).toMatchObject({ value: 'Set', enrolled: true });
+  });
+});
+
 describe('sign-in status agrees with the second-factor rule', () => {
   const status = (i: ReturnType<typeof identity>) => Object.fromEntries(signInMethods(i).map((m) => [m.label, m.value]));
 
@@ -187,6 +198,13 @@ describe('personLimits', () => {
   it('gives the reason for a person with no second factor instead of a grant', () => {
     expect(personLimits(identity(), o).grant).toMatch(/authenticator app or security key first/);
     expect(personLimits(withTotp(identity()), o).grant).toBeNull();
+  });
+
+  it('names a missing passkey or password, alone and beside a missing second factor', () => {
+    const bare = identity({ password: false });
+    expect(personLimits(withTotp(bare), o).grant).toBe('Needs a passkey or password first. Send a setup link so Eli can add what is missing.');
+    expect(personLimits(bare, o).grant).toBe('Needs a passkey or password and an authenticator app or security key first. Send a setup link so Eli can add what is missing.');
+    expect(personLimits(withPasskey(withTotp(bare)), o).grant).toBeNull();
   });
 
   it('refuses revoking and turning off the last admin, and turning off your own sign-in', () => {

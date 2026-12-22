@@ -21,6 +21,7 @@ import ActionForm from '../../components/settings/ActionForm.astro';
 import ConfirmCues from '../../components/settings/ConfirmCues.astro';
 import { SECOND_FACTOR_KEEP } from '../../lib/second-factor-gate';
 import HeaderActions from '../../components/HeaderActions.astro';
+import KeyExits from '../../components/KeyExits.astro';
 import { revokeSubject, RevokeError } from '../../lib/revoke';
 import { getIdentity } from '../../lib/admin-api';
 import { emailChangeLocked } from '../../lib/profile-gate';
@@ -180,9 +181,13 @@ const value = (name: string) => {
 const kind = (t: string) => (t === 'error' ? 'danger' : t === 'success' ? 'success' : 'warning');
 
 const reauth = dev ? dev.reauth : privilegedLapsed(session!.authenticated_at);
+// Neither a passkey nor a password: no app opens yet (gate.ts). Past the window (locked) no Kratos form is offered: Kratos
+// refuses every method, and even a name change once the email is verified, which signing in by an emailed code does.
+const keyless = !dev && stored !== null && !parseIdentity(stored).provenKey;
+const locked = keyless && reauth;
 const reauthHref = browserFlows.login({ refresh: true, returnTo: '/auth/settings' });
 const verifyHref = browserFlows.verification(`${publicUrl}/auth/settings`, traits.email);
-const showBackupPrompt = flow.state === 'success' && status.twoStep && !status.backupCodes;
+const showBackupPrompt = !locked && flow.state === 'success' && status.twoStep && !status.backupCodes;
 // The enrollment steps open on their own when a code was refused (or the fixture asks); otherwise they wait behind a button.
 const setupOpen = totp.codeMessages.length > 0 || (dev?.setupOpen ?? false);
 const pwOpen = passwordPanelOpen(nodes, parseIdentity(stored).hasPassword);
@@ -190,8 +195,10 @@ const pwOpen = passwordPanelOpen(nodes, parseIdentity(stored).hasPassword);
 const devFlash = dev?.flash ? FLASH[dev.flash] : null;
 const devFlashCard = dev?.flash?.startsWith('lookup') ? 'recovery' : 'two-step';
 // A person with no passkey yet is at the first step: it leads the page, and the Passkeys card keeps only its list.
-const welcome = status.passkeys === 0 && has('passkey');
+const welcome = status.passkeys === 0 && has('passkey') && !locked;
 const keeper = isAdmin || holdsElevatedRole(stored);
+// A keeper's emailed-code session also owes a step-up (needsStepUp), so the sentence names the second factor it lacks.
+const opensWith = keeper && !parseIdentity(stored).hasSecondFactor ? 'a passkey or a password, and an authenticator app or a security key' : 'a passkey or a password';
 const keepSecondFactor = keeper && status.securityKeys === 0;
 const keyOnly = keyOnlyKeeper(nodes, keeper);
 const lookupConfirm = nodesByGroup(nodes, 'lookup_secret').some((n) => asInput(n)?.name === 'lookup_secret_confirm');
@@ -233,7 +240,7 @@ const lookupLabel: Record<string, string> = {
       <span class={`badge ${status.passkeys > 0 ? '' : 'badge-warning'}`}>{status.passkeys} {status.passkeys === 1 ? 'passkey' : 'passkeys'}</span>
       <a class={`badge ${status.backupCodes || !status.twoStep ? '' : 'badge-warning'}`} href="#recovery">Backup codes {status.backupCodes ? 'saved' : 'not saved'}</a>
       {status.emailUnverified && <span class="badge badge-warning">Unverified email</span>}
-      {reauth && (
+      {reauth && !locked && (
         <span class="status-note" data-testid="reauth-notice">
           It has been a while, so changes ask you to confirm it's you first. <a href={reauthHref} data-astro-reload>Confirm it's you</a>
         </span>
@@ -245,6 +252,7 @@ const lookupLabel: Record<string, string> = {
         <div class={`notice notice-${kind(m.type)}`} data-flow-success={m.type === 'success' ? '' : undefined}>{messageText(m)}</div>
       ))}
       {signOutError && <div class="notice notice-danger">{signOutError}</div>}
+      {keyless && !locked && <div class="notice notice-warning">Your apps open once you add {opensWith}.</div>}
       {status.passkeys === 1 && (
         <div class="notice notice-warning">You have one passkey. Add one on your other devices too, so losing this one doesn't lock you out.</div>
       )}
@@ -278,8 +286,14 @@ const lookupLabel: Record<string, string> = {
         </form>
       </section>
     )}
+    {locked && stored && (
+      <section class="panel welcome" aria-labelledby="h-key-exits">
+        <h2 id="h-key-exits">Add a passkey or a password</h2>
+        <KeyExits account={stored} />
+      </section>
+    )}
     <div class="cards">
-      <section class="panel card" id="sign-in" data-card aria-labelledby="h-signin">
+      {!locked && <section class="panel card" id="sign-in" data-card aria-labelledby="h-signin">
         <h2 id="h-signin">Sign-in</h2>
         <div class="card-flash" data-flash tabindex="-1" role="status">{null}</div>
 
@@ -353,7 +367,7 @@ const lookupLabel: Record<string, string> = {
             </form>
           </div>
         )}
-      </section>
+      </section>}
 
       <section class="panel card" id="two-step" data-card aria-labelledby="h-2sv">
         <h2 id="h-2sv">Two-step verification</h2>
@@ -374,7 +388,20 @@ const lookupLabel: Record<string, string> = {
           </>
         )}
 
-        {has('totp') && (
+        {locked && has('totp') && (
+          <div class="group">
+            <h3>Authenticator app</h3>
+            <p>{totp.enrolled ? 'On.' : 'Not set up.'}</p>
+          </div>
+        )}
+        {locked && has('webauthn') && (
+          <div class="group">
+            <h3>Security keys</h3>
+            <p>{keys.length > 0 ? keys.map((k) => k.name ?? 'Security key').join(', ') : 'None'}.</p>
+          </div>
+        )}
+
+        {!locked && has('totp') && (
           <div class="group">
             <h3>Authenticator app</h3>
             <form method="POST" enctype="application/x-www-form-urlencoded" action={ui.action} class="settings-form wide">
@@ -477,7 +504,7 @@ const lookupLabel: Record<string, string> = {
           </div>
         )}
 
-        {has('webauthn') && (
+        {!locked && has('webauthn') && (
           <div class="group">
             <h3>Security keys</h3>
             <p>A small key you plug in or tap. Name each one so you recognise it.</p>
@@ -529,71 +556,82 @@ const lookupLabel: Record<string, string> = {
           <div class="group">
             <h3>Backup codes <span class={`badge ${status.backupCodes || !status.twoStep ? '' : 'badge-warning'}`}>{status.backupCodes ? 'Saved' : 'Not saved'}</span></h3>
             <p>{status.twoStep || lookup.enrolled ? 'Single-use codes for when nothing else works. Print or store them safely.' : 'Single-use codes for when a second step is lost. Add a passkey or an authenticator app first, then get your codes.'}</p>
-            <form method="POST" enctype="application/x-www-form-urlencoded" action={ui.action} class="settings-form wide">
-              <input type="hidden" name="csrf_token" value={csrf} />
-              <input type="hidden" name="method" value="lookup_secret" />
-              {lookup.list.length > 0 && (
-                <div class="lookup-codes" id="lookup-codes">
-                  <ol class="lookup-grid" data-testid="backup-codes">
-                    {lookup.list.map((c) => (
-                      <li class={c.used ? 'used' : ''}>{c.used ? <span class="mono">used</span> : <code class="mono">{c.code}</code>}</li>
-                    ))}
-                  </ol>
-                  <div class="form-actions" data-codes-tools hidden>
-                    <button type="button" class="button button-secondary button-sm" data-copy-codes="lookup-codes">Copy codes</button>
-                    <button type="button" class="button button-secondary button-sm" data-print-codes>Print</button>
-                    <button type="button" class="button button-secondary button-sm" data-hide-codes aria-expanded="true">Hide codes</button>
-                  </div>
-                  {lookupConfirm && (
-                    <div class="notice notice-warning">These codes only work after you press <strong>I've saved these codes</strong>. Until then, the old ones stay in use.</div>
-                  )}
-                </div>
-              )}
-              {lookupOff && <input type="checkbox" form="disclosures" class="disclose cb-remove" id="lookup-off" aria-label="Turn off backup codes" />}
-              <div class="form-actions">
-                {nodesByGroup(nodes, 'lookup_secret').map((n) => {
-                  const a = asInput(n);
-                  if (!a || a.name === 'lookup_secret_disable') return null;
-                  if (a.type === 'hidden') return <input type="hidden" name={a.name} value={String(a.value ?? '')} />;
-                  if (a.type === 'submit' || a.type === 'button') {
-                    const primary = a.name === 'lookup_secret_confirm' || (a.name === 'lookup_secret_regenerate' && !lookup.enrolled && status.twoStep);
-                    return (
-                      <button
-                        class={`button ${primary ? 'button-primary' : 'button-secondary'} button-sm`}
-                        disabled={a.name === 'lookup_secret_regenerate' && !lookup.enrolled && !status.twoStep}
-                        type={a.type}
-                        name={a.name}
-                        value={String(a.value ?? '')}
-                      >
-                        {lookupLabel[a.name] ?? n.meta?.label?.text ?? 'Save'}
-                      </button>
-                    );
-                  }
-                  const id = a.name.replace(/[^a-zA-Z0-9]+/g, '-');
-                  return (
-                    <div class="field">
-                      <label for={id}>{n.meta?.label?.text ?? a.name}</label>
-                      <input id={id} name={a.name} type={a.type} value={String(a.value ?? '')} />
+            {!locked && (
+              <>
+                <form method="POST" enctype="application/x-www-form-urlencoded" action={ui.action} class="settings-form wide">
+                  <input type="hidden" name="csrf_token" value={csrf} />
+                  <input type="hidden" name="method" value="lookup_secret" />
+                  {lookup.list.length > 0 && (
+                    <div class="lookup-codes" id="lookup-codes">
+                      <ol class="lookup-grid" data-testid="backup-codes">
+                        {lookup.list.map((c) => (
+                          <li class={c.used ? 'used' : ''}>{c.used ? <span class="mono">used</span> : <code class="mono">{c.code}</code>}</li>
+                        ))}
+                      </ol>
+                      <div class="form-actions" data-codes-tools hidden>
+                        <button type="button" class="button button-secondary button-sm" data-copy-codes="lookup-codes">Copy codes</button>
+                        <button type="button" class="button button-secondary button-sm" data-print-codes>Print</button>
+                        <button type="button" class="button button-secondary button-sm" data-hide-codes aria-expanded="true">Hide codes</button>
+                      </div>
+                      {lookupConfirm && (
+                        <div class="notice notice-warning">These codes only work after you press <strong>I've saved these codes</strong>. Until then, the old ones stay in use.</div>
+                      )}
                     </div>
-                  );
-                })}
-                {lookupOff && (
-                  <label for="lookup-off" class="button button-secondary button-sm toggle-label lbl-remove"><span class="on-closed">Turn off</span></label>
-                )}
-              </div>
-              {lookupOff && (
-                <div class="panel-row panel-remove">
-                  <span>Turn off backup codes? Any you saved stop working.</span>
-                  <button type="submit" form="lookup-off-form" name={lookupOff.name} value={String(lookupOff.value ?? '')} class="button button-danger button-sm">Turn off backup codes</button>
-                  <label for="lookup-off" class="button button-secondary button-sm toggle-label">Keep it</label>
-                </div>
-              )}
-            </form>
-            {lookupOff && <ActionForm id="lookup-off-form" action={ui.action} csrf={csrf} method="lookup_secret" />}
+                  )}
+                  {lookupOff && <input type="checkbox" form="disclosures" class="disclose cb-remove" id="lookup-off" aria-label="Turn off backup codes" />}
+                  <div class="form-actions">
+                    {nodesByGroup(nodes, 'lookup_secret').map((n) => {
+                      const a = asInput(n);
+                      if (!a || a.name === 'lookup_secret_disable') return null;
+                      if (a.type === 'hidden') return <input type="hidden" name={a.name} value={String(a.value ?? '')} />;
+                      if (a.type === 'submit' || a.type === 'button') {
+                        const primary = a.name === 'lookup_secret_confirm' || (a.name === 'lookup_secret_regenerate' && !lookup.enrolled && status.twoStep);
+                        return (
+                          <button
+                            class={`button ${primary ? 'button-primary' : 'button-secondary'} button-sm`}
+                            disabled={a.name === 'lookup_secret_regenerate' && !lookup.enrolled && !status.twoStep}
+                            type={a.type}
+                            name={a.name}
+                            value={String(a.value ?? '')}
+                          >
+                            {lookupLabel[a.name] ?? n.meta?.label?.text ?? 'Save'}
+                          </button>
+                        );
+                      }
+                      const id = a.name.replace(/[^a-zA-Z0-9]+/g, '-');
+                      return (
+                        <div class="field">
+                          <label for={id}>{n.meta?.label?.text ?? a.name}</label>
+                          <input id={id} name={a.name} type={a.type} value={String(a.value ?? '')} />
+                        </div>
+                      );
+                    })}
+                    {lookupOff && (
+                      <label for="lookup-off" class="button button-secondary button-sm toggle-label lbl-remove"><span class="on-closed">Turn off</span></label>
+                    )}
+                  </div>
+                  {lookupOff && (
+                    <div class="panel-row panel-remove">
+                      <span>Turn off backup codes? Any you saved stop working.</span>
+                      <button type="submit" form="lookup-off-form" name={lookupOff.name} value={String(lookupOff.value ?? '')} class="button button-danger button-sm">Turn off backup codes</button>
+                      <label for="lookup-off" class="button button-secondary button-sm toggle-label">Keep it</label>
+                    </div>
+                  )}
+                </form>
+                {lookupOff && <ActionForm id="lookup-off-form" action={ui.action} csrf={csrf} method="lookup_secret" />}
+              </>
+            )}
           </div>
         )}
 
-        {has('profile') && hasNode('traits.recoveryEmail') && (
+        {locked && (
+          <div class="group">
+            <h3>Recovery email</h3>
+            <p>{traits.recoveryEmail || 'None yet.'}</p>
+          </div>
+        )}
+
+        {!locked && has('profile') && hasNode('traits.recoveryEmail') && (
           <div class="group">
             <h3>Recovery email</h3>
             <p>Optional second address, used if {traits.email} stops working.</p>
@@ -634,7 +672,19 @@ const lookupLabel: Record<string, string> = {
         <AvatarEditor action="/auth/avatar" csrf={avatarToken} src={avatarSrc} name={displayName} />
       </section>
 
-      {has('profile') && (
+      {locked && (
+        <section class="panel card" id="profile" aria-labelledby="h-prof">
+          <h2 id="h-prof">Profile</h2>
+          {[['Display name', displayName], ['Username', traits.username], ['Email', traits.email]].map(([label, text]) => (
+            <div class="group">
+              <h3>{label}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {!locked && has('profile') && (
         <section class="panel card" id="profile" data-card aria-labelledby="h-prof">
           <h2 id="h-prof">Profile</h2>
           <div class="card-flash" data-flash tabindex="-1" role="status">{null}</div>

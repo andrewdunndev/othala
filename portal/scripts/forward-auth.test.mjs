@@ -46,7 +46,12 @@ function ctx(group, cookie = 'ory_kratos_session=abc') {
 
 const ACTIVE_IN_GROUP = {
   status: 200,
-  body: { id: 'id-1', state: 'active', metadata_admin: { groups: ['access-proxywatch', 'family'] } },
+  body: {
+    id: 'id-1',
+    state: 'active',
+    metadata_admin: { groups: ['access-proxywatch', 'family'] },
+    credentials: { password: { type: 'password', identifiers: ['a'], config: { hashed_password: '$argon2id$x' } } },
+  },
 };
 const SESSION_OK = {
   status: 200,
@@ -311,6 +316,8 @@ function sessionAt(aal) {
 }
 
 const ENROLLED_CONFIG = {
+  password: { hashed_password: '$argon2id$x' },
+  passkey: { credentials: [{ id: 'p', is_passwordless: true }] },
   totp: { totp_url: 'otpauth://totp/othala:a?secret=JBSWY3DPEHPK3PXP' },
   webauthn: { credentials: [{ id: 'w', is_passwordless: false }] },
 };
@@ -407,6 +414,51 @@ test('aal1 session, identity NOT in group but holds totp → 403 (the gate answe
   installFetch({ whoami: sessionAt('aal1'), identity: inGroupWith('totp') });
   const res = await GET(ctx('photos'));
   assert.equal(res.status, 403);
+});
+
+// An account with neither a passkey nor a password: Kratos still stores a password and a webauthn entry on it.
+const keyless = (...types) => {
+  const base = inGroupWith(...types);
+  const bare = { password: { type: 'password', identifiers: ['a'] }, webauthn: { type: 'webauthn', identifiers: ['a'], config: { user_handle: 'x' } } };
+  return { ...base, body: { ...base.body, credentials: { ...base.body.credentials, ...bare } } };
+};
+const unread = { ...ACTIVE_IN_GROUP, body: { ...ACTIVE_IN_GROUP.body, credentials: undefined } };
+
+for (const [label, identity, aal] of [
+  ['no passkey or password', keyless(), 'aal1'],
+  ['no passkey or password, an authenticator app at aal2', keyless('totp'), 'aal2'],
+  ['credentials the read did not carry', unread, 'aal1'],
+]) {
+  test(`${label} → a plain 401 for GET and HEAD, with no identity header`, async () => {
+    installFetch({ whoami: sessionAt(aal), identity });
+    for (const method of [GET, HEAD]) {
+      const res = await method(ctx('access-proxywatch'));
+      assert.equal(res.status, 401);
+      assert.equal(await res.text(), 'unauthenticated');
+      assert.equal(res.headers.get('location'), null);
+      assert.equal(res.headers.get('X-Kratos-Authenticated-Identity-Id'), null);
+      assert.equal(res.headers.get('X-Kratos-Authenticated-Username'), null);
+    }
+  });
+}
+
+test('no passkey or password, NOT in group → 403 (the gate answers first)', async () => {
+  installFetch({ whoami: sessionAt('aal1'), identity: keyless() });
+  assert.equal((await GET(ctx('photos'))).status, 403);
+});
+
+test('no passkey or password with no manifest set → 401, not 503', async () => {
+  setContentDir(import.meta.filename);
+  invalidateManifestCache();
+  resetManifestStore();
+  try {
+    installFetch({ whoami: sessionAt('aal1'), identity: keyless() });
+    assert.equal((await GET(ctx('access-proxywatch'))).status, 401);
+  } finally {
+    setContentDir(undefined);
+    invalidateManifestCache();
+    resetManifestStore();
+  }
 });
 
 const SPOOFED_HEADERS = {

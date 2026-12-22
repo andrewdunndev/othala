@@ -9,9 +9,11 @@
 export const prerender = false;
 
 import FocusPage from '../../components/FocusPage.astro';
+import KeyExits from '../../components/KeyExits.astro';
 import { browserFlows, flowRetry, getLoginFlow, getSession } from '../../lib/kratos';
 import { getIdentity } from '../../lib/admin-api';
 import { needsStepUp } from '../../lib/gate';
+import { parseIdentity } from '../../lib/identity-facts';
 import { instanceName } from '../../lib/config';
 import { csrfToken, nodesByGroup, asInput, scriptNodes, safeOnclick } from '../../lib/nodes';
 import { deriveLoginTiers } from '../../lib/login-tiers';
@@ -19,7 +21,7 @@ import { CODE_SHAPE, journeyText, noticeClass, noticeRole, passwordRefused } fro
 import { DEV_LOGIN_STATES, devLogin, isIn } from '../../lib/journey-fixtures';
 import { flowSpent, loginReturnOf } from '../../lib/flow-spent';
 import { publicUrl } from '../../lib/config';
-import type { FlowMessage } from '../../lib/types';
+import type { FlowMessage, Session } from '../../lib/types';
 
 const url = Astro.url;
 const flowId = url.searchParams.get('flow');
@@ -32,15 +34,18 @@ const devFlow = isIn(DEV_LOGIN_STATES, devState) ? devLogin(devState) : null;
 const cookie = Astro.request.headers.get('cookie') ?? undefined;
 
 // A live aal1 session that must step up (lib/gate.ts) gets an aal2 flow;
-// otherwise Kratos returns the browser to return_to and forward-auth loops.
+// otherwise Kratos returns the browser to return_to and forward-auth loops. One whose account has no passkey or
+// password goes to Settings to add one, for the same reason.
 if (!flowId && !aal && !isDev) {
   try {
     const session = await getSession(cookie);
-    if (session?.active && session.identity?.id && needsStepUp(session, await getIdentity(session.identity.id))) {
-      aal = 'aal2';
+    if (session?.active && session.identity?.id) {
+      const identity = await getIdentity(session.identity.id);
+      if (!parseIdentity(identity).provenKey) return Astro.redirect('/auth/settings');
+      if (needsStepUp(session, identity)) aal = 'aal2';
     }
   } catch {
-    // No step-up decision without Kratos; the plain flow below still works.
+    // No decision without Kratos; the plain flow below still works.
   }
 }
 
@@ -59,8 +64,9 @@ if (!devFlow && flowId && (!result || result.kind !== 'ok') && !isDev) {
 const flow = devFlow ?? (result && result.kind === 'ok' ? result.flow : null);
 
 // A spent flow is never offered (flow-spent.ts): continue to its return, as the finished sign-in would have.
+let session: Session | null = null;
 if (flow && !devFlow && !isDev) {
-  const session = await getSession(cookie).catch(() => null);
+  session = await getSession(cookie).catch(() => null);
   if (flowSpent(flow, session)) return Astro.redirect(loginReturnOf(flow.return_to, publicUrl) ?? '/');
   // The page URL also carries an app sign-in's return: once a sign-in completes, Kratos refuses this flow's fetch (the
   // CSRF token is rotated), and the flow re-created above can find the return only in the query.
@@ -94,25 +100,34 @@ const noticeId = (m: FlowMessage, id: string) => (m.type === 'error' ? id : unde
 // Tier presence and AAL2 derivation live in login-tiers.ts (see there).
 const { hasPasskey, hasPassword, totpNodes, aal2WebauthnNodes, lookupNodes, isAal2, hasAal2Methods } =
   deriveLoginTiers(flow, aal);
+
+// A refresh that offers nothing to sign in with: the session's account has neither a passkey nor a password.
+const stuck = flow?.refresh === true && !isAal2 && !hasPasskey && !hasPassword;
+const stuckId = stuck ? session?.identity?.id : undefined;
+const stuckAccount = stuckId ? await getIdentity(stuckId).catch(() => null) : null;
 ---
 <FocusPage
   back={{ href: '/', label: 'Home' }}
-  title={isAal2 ? 'One more step' : 'Sign in'}
+  title={isAal2 ? 'One more step' : stuck ? 'Add a passkey or a password' : 'Sign in'}
   lede={isAal2
     ? totpNodes.length > 0
       ? 'Enter the code from your authenticator app to finish signing in.'
       : 'Confirm it is you with your security key to finish signing in.'
+    : stuck
+    ? undefined
     : 'Use the passkey on this device, or a password.'}
   description={`Sign in to ${instanceName}.`}
 >
 
-  {ui?.messages?.map((m: FlowMessage) => <div id={noticeId(m, 'flow-error')} class={noticeClass(m.type)} role={noticeRole(m.type)}>{journeyText(m)}</div>)}
+  {!stuck && ui?.messages?.map((m: FlowMessage) => <div id={noticeId(m, 'flow-error')} class={noticeClass(m.type)} role={noticeRole(m.type)}>{journeyText(m)}</div>)}
 
   {!flow && isDev && (
     <div class="notice notice-warning">Dev preview: no flow. Add <code>?dev-state=aal2|wrong-password</code>.</div>
   )}
 
   <section class="panel focus-card">
+
+    {stuck && <KeyExits account={stuckAccount} />}
 
     {/* ── AAL2 STEP-UP ─────────────────────────────────────────────────── */}
     {/* One form per second-factor method, posting to ui.action; the primary tiers are hidden. */}
@@ -329,7 +344,7 @@ const { hasPasskey, hasPassword, totpNodes, aal2WebauthnNodes, lookupNodes, isAa
   <nav class="focus-links" aria-label="Other options">
     {isAal2
       ? <span class="focus-aside">Lost your second step?&nbsp;<a href={`/?ask=problem&msg=${encodeURIComponent('I lost my second sign-in step. Please reset it.')}#get-in-touch`}>Ask a household admin</a>&nbsp;to reset it.</span>
-      : null}
+      : flow?.refresh ? null : <a href="/auth/recovery">Get a code by email</a>}
   </nav>
 
   <script>

@@ -230,7 +230,7 @@ for (const [branch, getReq] of [['skip', undefined], ['fresh', FRESH]]) {
       oauth2: api,
       getIdentity: async () => activeMember({
         credentials: {
-          password: { type: 'password', identifiers: ['a'], config: {} },
+          password: { type: 'password', identifiers: ['a'], config: { hashed_password: '$argon2id$x' } },
           webauthn: { type: 'webauthn', identifiers: ['a'], config: {} },
         },
       }),
@@ -1864,6 +1864,63 @@ test('login without prompt=none and no Kratos session still bounces (control)', 
   const { res, calls } = await silentLogin({ url: AUTHZ, getSession: async () => null });
   assert.equal(new URL(res.headers.get('location'), 'https://x').pathname, '/auth/login');
   assert.equal(calls.rejectLogin, 0);
+});
+
+// An account with neither a passkey nor a password goes to Settings, before any ask it cannot answer.
+const keylessMember = (...methods) => withCredentials(
+  identity({ id: 'id-1', password: false, metadataAdmin: { groups: ['grafana-access', 'stepca-access'] } }), ...methods,
+);
+const enrolLogin = async (opts) => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const out = await silentLogin({ url: AUTHZ, identity: keylessMember(), ...opts });
+    return { ...out, warned: warn.mock.calls };
+  } finally {
+    warn.mockRestore();
+  }
+};
+const toSettings = ({ res, calls, slideSession }) => {
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), '/auth/settings');
+  assert.equal(calls.acceptLogin, 0);
+  assert.equal(calls.rejectLogin, 0);
+  assert.equal(slideSession.mock.calls.length, 0);
+};
+
+for (const skip of [false, true]) {
+  test(`login (${skip ? 'skip' : 'fresh'}) sends an account with no passkey or password to settings and logs why`, async () => {
+    const out = await enrolLogin({ skip, subject: skip ? 'id-1' : '' });
+    toSettings(out);
+    assert.deepEqual(out.warned, [['[oauth2/login] sent to settings', { clientId: 'grafana', subject: 'id-1', reason: 'no passkey or password' }]]);
+  });
+}
+
+test('login sends it there too when the credentials were not read, and with an authenticator app at aal1', async () => {
+  toSettings(await enrolLogin({ identity: { ...activeMember(), credentials: undefined } }));
+  toSettings(await enrolLogin({ identity: keylessMember('totp') }));
+});
+
+test('prompt=login with an old session goes to settings, not to a refresh it cannot answer', async () => {
+  toSettings(await enrolLogin({ url: `${AUTHZ}&prompt=login`, getSession: defaultSession({ authenticated_at: ago(3600) }) }));
+});
+
+test('a device grant goes to settings, not to the second-factor error, with or without an authenticator app', async () => {
+  toSettings(await enrolLogin({ url: DEVICE_URL }));
+  toSettings(await enrolLogin({ url: DEVICE_URL, identity: keylessMember('totp'), getSession: defaultSession({ authenticated_at: ago(3600) }) }));
+});
+
+test('prompt=none answers an account with no passkey or password exactly as it answers no session', async () => {
+  const answer = ({ res, calls }) => [res.status, [...res.headers], calls.rejectLogin, calls.rejectLoginError, calls.rejectLoginReason, calls.rejectLoginStatus];
+  const keyless = await enrolLogin({ url: NONE_URL });
+  assert.deepEqual(answer(keyless), answer(await silentLogin({ url: NONE_URL, getSession: async () => null })));
+  assert.deepEqual(answer(keyless).slice(2), [1, 'login_required', 'login_required', 400]);
+  assert.equal(keyless.calls.acceptLogin, 0);
+});
+
+test('an account with no passkey or password outside the access group is denied, not sent to settings', async () => {
+  const { res, calls } = await enrolLogin({ identity: { ...keylessMember(), metadata_admin: { groups: [] } } });
+  assert.equal(res.headers.get('location'), 'https://sso.othala.test/login-rejected');
+  assert.equal(calls.rejectLoginError, 'access_denied');
 });
 
 test('prompt=none login: aal2 session is accepted and slides (no regression)', async () => {

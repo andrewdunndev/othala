@@ -131,7 +131,8 @@ export function stepUpAtLanding(
  * an emailed code (recovery and the setup links the admin pages make; code sign-in is inert while #30 holds).
  */
 export type AccessTarget = { app: ClientManifest | undefined } | { group: string } | 'admin' | 'emailed-code';
-export type AccessDecision = { allow: true } | { stepUp: true } | { deny: string };
+/** `enrol`: the account has neither a passkey nor a password, so it adds one in Settings before any app opens. */
+export type AccessDecision = { allow: true } | { enrol: true } | { stepUp: true } | { deny: string };
 /** `fresh`: the session is within the admin freshness window; only the admin pages read it. */
 export type SessionFacts = Pick<Session, 'authenticator_assurance_level' | 'authentication_methods'> & { fresh?: boolean };
 
@@ -143,7 +144,7 @@ export function isPasskeySignIn(session: SessionFacts | null | undefined): boole
 
 /**
  * The access policy for app sign-in, forward-auth, the admin pages and emailed codes. Apps and groups: the gate first
- * (a denial outranks a step-up), then step-up. Admin pages: aal2 within the freshness window, then the admin marker;
+ * (a denial outranks the rest), then a passkey or password on the account, then step-up. Admin pages: aal2 within the freshness window, then the admin marker;
  * that session rule reads no identity, so the caller can settle it (identity null) before reading the admin API.
  * Emailed codes: never for an admin account, whose sign-in needs a key (the sign-in half is inert while #30 holds).
  */
@@ -161,6 +162,8 @@ export function decideAccess(
   const gate =
     'group' in target ? enforceGroupGate(identity, target.group) : enforceAccessGate(identity, target.app);
   if (!gate.allowed) return { deny: gate.reason ?? '' };
+  // Before step-up: an account with no key may have no second factor either, and would have no way out of that ask.
+  if (!parseIdentity(identity).provenKey) return { enrol: true };
   if ('app' in target && target.app?.skipStepUp && session?.authenticator_assurance_level === 'aal1' && isPasskeySignIn(session)) {
     return { allow: true };
   }

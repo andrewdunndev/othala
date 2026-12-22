@@ -22,7 +22,7 @@ import { IDENTITY_GROUPS } from './constants';
 import { holdsElevatedRole, planGroupSave } from './gate';
 import { buildGroupRegistry, isIdentityGroup, unconfiguredGroups } from './group-registry';
 import { DEACTIVATE_STEP, RevokeError, revokeHydraSessions, revokeSubject, type RevokeResult } from './revoke';
-import { removalBlock } from './admin-view';
+import { adminNeeds, removalBlock } from './admin-view';
 import type { ClientManifest } from './manifests';
 import type { Identity } from './types';
 import { applyAvatarForm } from './avatar-edit';
@@ -406,8 +406,9 @@ const OWN_SECOND_FACTOR_REQUIRED: ActionResult = {
 
 export async function grantAdminAction(_fd: FormData, ctx: ActionContext): Promise<ActionOutcome> {
   const username = ctx.identity.traits?.username ?? ctx.id;
-  if (!parseIdentity(ctx.identity).hasSecondFactor) {
-    return { actionResult: SECOND_FACTOR_REQUIRED, refetch: false };
+  const needs = adminNeeds(ctx.identity);
+  if (needs !== null) {
+    return { actionResult: { kind: 'error', message: `Admins need ${needs} set up first.` }, refetch: false };
   }
   await patchAdminMarker(ctx.id, true);
   return { actionResult: { kind: 'admin-granted', username }, refetch: true };

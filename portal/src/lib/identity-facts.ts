@@ -22,6 +22,8 @@ export interface IdentityFacts {
    * keyed: the read did not carry them.
    */
   firstFactorKey: boolean;
+  /** The same keys, seen in the read: missing credentials count as none. The app gate decides from this one. */
+  provenKey: boolean;
   /** A password hash is stored. Missing credentials count as set: the read did not carry them. */
   hasPassword: boolean;
 }
@@ -50,6 +52,8 @@ export function parseIdentity(identity: Identity | null | undefined): IdentityFa
   const securityKeys = webauthn.filter((k) => k.is_passwordless !== true).length;
   const hash = creds ? configOf(creds, 'password')?.['hashed_password'] : undefined;
   const hasHash = typeof hash === 'string' && hash.length > 0;
+  const provenKey =
+    hasHash || (creds !== null && keysOf(creds, 'passkey').length > 0) || webauthn.some((k) => k.is_passwordless === true);
   return {
     state: identity?.state,
     isAdmin: meta?.['admin'] === true,
@@ -58,11 +62,7 @@ export function parseIdentity(identity: Identity | null | undefined): IdentityFa
     securityKeys,
     hasSecondFactor: authenticator || securityKeys > 0,
     hasPassword: !rawCreds || typeof rawCreds !== 'object' || hasHash,
-    firstFactorKey:
-      !rawCreds ||
-      typeof rawCreds !== 'object' ||
-      hasHash ||
-      (creds !== null && keysOf(creds, 'passkey').length > 0) ||
-      webauthn.some((k) => k.is_passwordless === true),
+    firstFactorKey: !rawCreds || typeof rawCreds !== 'object' || provenKey,
+    provenKey,
   };
 }
