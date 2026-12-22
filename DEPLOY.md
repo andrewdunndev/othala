@@ -173,6 +173,7 @@ cosign verify --key estate.pub --insecure-ignore-tlog=true \
 ```
 
 `estate.pub` is the estate public key, at [containers/estate.pub](https://gitlab.com/dunn.dev/pipeline/-/blob/main/containers/estate.pub) in dunn.dev/pipeline.
+The signature proves that the estate signed this digest, not which project or tag built it, so take the digest from the release you mean to run.
 v0.24.0 and earlier stay keyless-signed and do not verify with it: use the command in
 [`DEPLOY.md` at v0.24.0](https://gitlab.com/dunn.dev/othala/-/blob/v0.24.0/DEPLOY.md#images).
 
@@ -201,7 +202,8 @@ changelog says it has started, rely only on the text above.
 1. Apply the release's "Upgrade notes" from [`CHANGELOG.md`](CHANGELOG.md).
 2. Move the othala, Kratos and Hydra pins to the release's example. If the release moves the Postgres major (see step 5), leave the postgres pin where it is for now and do not `up` anything until step 5 is done: a new major refuses the old data directory and the stack stays down.
 3. Before an Ory pin change, `just backup <dir>` (the optional second argument is a `COMPOSE_FILE`-style colon-separated list of compose files, default `deploy/example/compose.yml`; a `pg_dump` of the kratos and hydra databases, as the backup runbook describes; `secrets.env` is yours to copy): Ory migrations are forward-only, so rolling back restores the dump. An
-   othala-only rollback is a digest revert.
+   othala-only rollback is a digest revert, plus removing any `OTHALA_*` name the older release does not know: it refuses unknown names at
+   startup. Going back to v0.24.0, unset the `OTHALA_OTLP_TLS_*` paths and `OTHALA_OTLP_HOST_NAME`.
 4. `docker compose up -d --force-recreate render kratos hydra othala caddy` (a plain `up -d` leaves them on pre-upgrade config); the migrate services run automatically via `depends_on`. Check the OIDC discovery document and a real login.
 5. Postgres major upgrade (the example image moves from 18 to 19; Postgres refuses to start a new major on the old one's data directory). Pin the new image in `compose.yml`, then run
    `just pg-major-upgrade <dir>` (or `bash deploy/example/pg-major-upgrade.sh upgrade <dir>`) instead of step 4, into an empty `<dir>`; it refuses to overwrite dumps or to run when the server already has the new major. It stops othala, kratos, hydra and render, dumps both databases to `<dir>`, takes the stack down (`docker compose down`, volumes kept),
