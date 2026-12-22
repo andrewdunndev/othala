@@ -5,7 +5,7 @@
 // leaves a one-minute cookie the page reads once to say why under that passkey's row.
 
 import type { APIRoute } from 'astro';
-import { browserFlows, getSession } from '../../lib/kratos';
+import { getSession } from '../../lib/kratos';
 import { getIdentity, patchPasskeyName } from '../../lib/admin-api';
 import { csrfRefusal } from '../../lib/csrf';
 import { applyRename, CREDENTIAL_ID_RE } from '../../lib/passkey-names';
@@ -14,7 +14,7 @@ import { RENAME_ERROR_COOKIE } from '../../lib/settings-flash';
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, redirect, cookies }) => {
-  const back = () => redirect(browserFlows.settings(), 303);
+  const back = () => redirect('/auth/settings', 303);
   let credentialId = '';
   const refuse = (code: string) => {
     cookies.set(RENAME_ERROR_COOKIE, `${credentialId}.${code}`, {
@@ -31,9 +31,9 @@ export const POST: APIRoute = async ({ request, redirect, cookies }) => {
   try {
     session = await getSession(request.headers.get('cookie') ?? undefined);
   } catch {
-    return redirect('/auth/login', 303);
+    return redirect('/auth/settings', 303);
   }
-  if (!session?.active || !session.identity) return redirect('/auth/login', 303);
+  if (!session?.active || !session.identity) return redirect('/auth/settings', 303);
 
   const fd = await request.formData();
   const rawId = fd.get('credential_id');

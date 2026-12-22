@@ -73,9 +73,9 @@ describe('POST /auth/avatar', () => {
     expect(patchAvatarMock).not.toHaveBeenCalled();
   });
 
-  it('sends a signed-out caller to login without reading the form', async () => {
+  it('sends a signed-out caller to settings, which signs them in and keeps them there, without reading the form', async () => {
     const { res } = await run({ avatar: file(imageBytes('png')) }, { active: false });
-    expect(res.headers.get('Location')).toBe('/auth/login');
+    expect(res.headers.get('Location')).toBe('/auth/settings');
     expect(patchAvatarMock).not.toHaveBeenCalled();
   });
 

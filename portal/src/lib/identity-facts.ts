@@ -16,6 +16,8 @@ export interface IdentityFacts {
   securityKeys: number;
   /** What Kratos counts as a second factor: an authenticator app or a security key. */
   hasSecondFactor: boolean;
+  /** Kratos opens settings only at aal2 (`highest_available`): a second factor, or backup codes on their own. */
+  settingsNeedAal2: boolean;
   /**
    * A password hash, a passkey, or a passwordless webauthn key. Kratos keeps a password and a webauthn entry with an
    * empty config on every identity (schema identifiers), so an entry alone is not a key. Missing credentials count as
@@ -50,6 +52,8 @@ export function parseIdentity(identity: Identity | null | undefined): IdentityFa
   const authenticator = typeof totpUrl === 'string' && totpUrl.length > 0;
   const webauthn = creds ? keysOf(creds, 'webauthn') : [];
   const securityKeys = webauthn.filter((k) => k.is_passwordless !== true).length;
+  const hasSecondFactor = authenticator || securityKeys > 0;
+  const codes = creds ? configOf(creds, 'lookup_secret')?.['recovery_codes'] : undefined;
   const hash = creds ? configOf(creds, 'password')?.['hashed_password'] : undefined;
   const hasHash = typeof hash === 'string' && hash.length > 0;
   const provenKey =
@@ -60,7 +64,8 @@ export function parseIdentity(identity: Identity | null | undefined): IdentityFa
     groups: Array.isArray(rawGroups) ? rawGroups.filter((g): g is string => typeof g === 'string') : [],
     authenticator,
     securityKeys,
-    hasSecondFactor: authenticator || securityKeys > 0,
+    hasSecondFactor,
+    settingsNeedAal2: hasSecondFactor || (Array.isArray(codes) && codes.length > 0),
     hasPassword: !rawCreds || typeof rawCreds !== 'object' || hasHash,
     firstFactorKey: !rawCreds || typeof rawCreds !== 'object' || provenKey,
     provenKey,

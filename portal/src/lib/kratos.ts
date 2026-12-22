@@ -130,7 +130,11 @@ export const browserFlows = {
     const qs = returnTo ? `?return_to=${encodeURIComponent(returnTo)}` : '';
     return `/self-service/registration/browser${qs}`;
   },
-  /** No return_to: with one, Kratos sends a completed save there without its flow, and the page cannot show it was saved. */
+  /**
+   * For the settings page only; every other way in goes to /auth/settings. No return_to: with one, Kratos sends a
+   * completed save there without its flow, and the page cannot show it was saved. Without one, Kratos sends a step-up it
+   * asks for here to the home page, so the settings page asks for it first.
+   */
   settings(): string {
     return '/self-service/settings/browser';
   },

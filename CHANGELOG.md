@@ -31,6 +31,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 - An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin. A household admin, who can use neither code nor link, is told to ask another admin to remove their admin access first, or whoever runs the server. Until the person signs in again, Account shows what is set up but offers no change Kratos would refuse; the picture and signing out everywhere still work.
 - The admin page of a person with no password said Password "Set".
 - Account no longer says "Passkey added." after a refused save, or after a closed browser prompt, whether the person then reloads or moves through the browser history. A confirmation there now needs the result of its own attempt: the settings flow the change was sent to reports the save, new backup codes are on the page, or the new passkey name is in the list. It does show after a real save: most saves used to land on a fresh page that said nothing.
+- A picture change or passkey rename sent after the session ended leads back to Account once the person signs in, not to the home page.
 
 ## [0.25.0] - 2026-12-21
 

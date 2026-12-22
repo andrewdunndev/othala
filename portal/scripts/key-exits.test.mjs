@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { getViteConfig } from 'astro/config';
 import { createServer } from 'vite';
 import { devSettings } from '../src/lib/settings-fixtures.ts';
-import { identity, session, whoamiIdentity, withPasskey, withTotp, withWebauthnKey } from '../src/lib/test-builders.ts';
+import { identity, session, whoamiIdentity, withLookupSecret, withPasskey, withTotp, withWebauthnKey } from '../src/lib/test-builders.ts';
 
 vi.setConfig({ hookTimeout: 60_000, testTimeout: 30_000 });
 process.env.CSRF_SECRET ??= 'test-secret-must-be-at-least-32-chars-long!!';
@@ -55,12 +55,12 @@ function settingsFlow(state) {
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** Render a page as `who` sees it; `who` null is signed out, `lookup` the status of the admin identity read. */
-async function visit(page, path, { who = null, flow, age = 0, lookup = 200 } = {}) {
+async function visit(page, path, { who = null, flow, age = 0, lookup = 200, aal = 'aal1' } = {}) {
   vi.stubGlobal('fetch', async (req) => {
     const { pathname } = new URL(String(req?.url ?? req));
     if (pathname.startsWith('/admin/identities/')) return json(lookup, lookup === 200 ? who : { error: { code: lookup } });
     if (pathname === '/sessions/whoami') {
-      return who ? json(200, session('aal1', ['code_recovery'], { identity: whoamiIdentity(who), authenticated_at: new Date(Date.now() - age * 60_000) })) : json(401, { error: { code: 401 } });
+      return who ? json(200, session(aal, ['code_recovery'], { identity: whoamiIdentity(who), authenticated_at: new Date(Date.now() - age * 60_000) })) : json(401, { error: { code: 401 } });
     }
     return flow ? json(200, flow) : json(404, { error: { code: 404 } });
   });
@@ -261,6 +261,42 @@ describe('/auth/settings', () => {
     for (const shown of [REAUTH, ADD_PASSKEY, PASSWORD_FIELD]) assert.ok(html.includes(shown), `${shown} is shown`);
     assert.deepEqual(methods(html), ['lookup_secret', 'passkey', 'password', 'profile', 'totp', 'webauthn']);
     for (const absent of [EXIT, SENTENCE]) assert.ok(!html.includes(absent), `${absent} is not shown`);
+  });
+});
+
+describe('/auth/settings asks for the second step itself, so the step comes back to settings', () => {
+  const STEP = '/self-service/login/browser?aal=aal2&return_to=%2Fauth%2Fsettings';
+  const START = '/self-service/settings/browser';
+  const keyed = identity({ id: 'id-1' });
+  // An app-supplied return is ignored: the target is always this page.
+  const ways = ['/auth/settings', '/auth/settings?flow=gone', '/auth/settings?return_to=https://elsewhere.example'];
+
+  test.each([
+    ['an authenticator app, no passkey or password', withTotp(bare), STEP],
+    ['a password and a security key', withWebauthnKey(keyed), STEP],
+    ['a password and backup codes only', withLookupSecret(keyed), STEP],
+    ['a password only', keyed, START],
+    ['a passkey only', withPasskey(bare), START],
+  ])('an aal1 session, account with %s', async (_label, who, to) => {
+    for (const way of ways) assert.equal((await visit('settings', way, { who })).to, to, way);
+  });
+
+  test('an aal2 session is not asked again', async () => {
+    for (const way of ways) assert.equal((await visit('settings', way, { who: withTotp(keyed), aal: 'aal2' })).to, START, way);
+  });
+
+  test('a signed-out visit signs in first and comes back', async () => {
+    assert.equal((await visit('settings', '/auth/settings')).to, '/auth/login?return_to=%2Fauth%2Fsettings');
+  });
+
+  test.each(['avatar', 'passkey-name'])('POST /auth/%s ends on the settings page, refused or signed out', async (name) => {
+    const { POST } = await server.ssrLoadModule(`/src/pages/auth/${name}.ts`);
+    for (const who of [withTotp(keyed), null]) {
+      vi.stubGlobal('fetch', async () => (who ? json(200, session('aal1', ['password'], { identity: whoamiIdentity(who) })) : json(401, {})));
+      const request = new Request(`http://localhost/auth/${name}?return_to=/x`, { method: 'POST', body: new URLSearchParams({ csrf_token: 'stale', return_to: '/x' }) });
+      const res = await POST({ request, cookies: { set() {} }, redirect: (to, status) => new Response(null, { status, headers: { location: to } }) });
+      assert.deepEqual([res.status, res.headers.get('location')], [303, '/auth/settings']);
+    }
   });
 });
 
