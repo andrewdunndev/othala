@@ -90,7 +90,9 @@ binding; no manifest may waive them.
 refuses to open an app for an account that holds neither: it signed in by a recovery or setup code. OIDC sign-in sends the
 person to `/auth/settings` to add one, `prompt=none` gets `login_required`, and forward-auth answers 401,
 which `/auth/login` turns into the same page. A denial comes first and step-up after. Credentials the identity read did
-not carry count as absent. Settings, sign-out and recovery stay open, and app sessions and refresh tokens already issued run on.
+not carry count as absent. Settings and sign-out stay open, as does recovery except for an admin, whose emailed codes are
+refused; app sessions and refresh tokens already issued run on. Consent re-checks state and group but not the key: every new
+authorize request passes the login handler first, so only a login accepted just before the upgrade that brought this gate gets by it.
 
 **The group-name policy.** `GROUP_RE` in `portal/src/lib/access-groups.ts` is the one canonical form
 a group name may take anywhere in the app. No prefix is required; one definition lets every
