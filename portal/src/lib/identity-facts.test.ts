@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseIdentity } from './identity-facts.js';
 import type { Identity } from './types.js';
-import { asAdmin, identity, whoamiIdentity, withCredential, withPasskey, withTotp, withWebauthnKey } from './test-builders.js';
+import { asAdmin, identity, whoamiIdentity, withCredential, withLookupSecret, withPasskey, withTotp, withWebauthnKey } from './test-builders.js';
 
 function makeIdentity(metadataAdmin?: Record<string, unknown>): Identity {
   return identity({ metadataAdmin: metadataAdmin as Identity['metadata_admin'] });
@@ -99,6 +99,8 @@ describe('parseIdentity credentials', () => {
     ['password only', identity(), { authenticator: false, securityKeys: 0, hasSecondFactor: false, firstFactorKey: true }],
     ['schema entries only', bare, { securityKeys: 0, hasSecondFactor: false, firstFactorKey: false }],
     ['authenticator app', withTotp(bare), { authenticator: true, hasSecondFactor: true, firstFactorKey: false }],
+    ['backup codes only', withLookupSecret(bare), { hasSecondFactor: false, settingsNeedAal2: true }],
+    ['an empty backup codes entry', withCredential(bare, 'lookup_secret', {}), { settingsNeedAal2: false }],
     ['totp entry without a url', withCredential(bare, 'totp', {}), { authenticator: false, hasSecondFactor: false }],
     ['totp entry with an empty url', withCredential(bare, 'totp', { totp_url: '' }), { authenticator: false, hasSecondFactor: false }],
     ['security key', withWebauthnKey(bare), { securityKeys: 1, hasSecondFactor: true, firstFactorKey: false }],

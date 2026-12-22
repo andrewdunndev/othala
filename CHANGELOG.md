@@ -8,24 +8,30 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-22
+
 ### Upgrade notes
 
-- **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts, look for Passkeys "None" and Password "Not set" on a person's admin page; to help one, send a setup link, which also works while they are signed in. A household admin cannot be sent one: remove their admin access first, then send it, or follow Step D of `docs/runbooks/admin-recovery.md` if there is no other admin. Accounts with a passkey or a password see no change.
+- **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts before you upgrade, do not go by the Password line on a person's admin page: v0.25.0 and earlier say "Set" for exactly these accounts, so treat everyone with Passkeys "None" as possibly affected, or run `docker compose exec -T othala node -e 'fetch("http://kratos:4434/admin/identities?page_size=500&include_credential=password&include_credential=passkey&include_credential=webauthn").then(r=>r.json()).then(a=>a.forEach(({traits,credentials:c})=>{const keys=t=>c[t]?.config?.credentials??[];if(!c.password?.config?.hashed_password&&!keys("passkey").length&&!keys("webauthn").some(k=>k.is_passwordless))console.log(traits.username)}))'`, which prints the username of each affected account (it reads the first 500 accounts, the most Kratos returns at once). After the upgrade both lines are right: Passkeys "None" and Password "Not set". To help one, send a setup link, which also works while they are signed in. A household admin cannot be sent one: remove their admin access first, then send it, or follow Step D of `docs/runbooks/admin-recovery.md` if there is no other admin. Accounts with a passkey or a password see no change.
+- **A `kratos.yml` of your own may now send people away from Account after a save.** That happens if it sets `default_browser_return_url` under `selfservice.flows.settings.after`, or under a method there: the portal no longer starts settings with a `return_to`, which overrode that key. Remove the key to stay on Account. The shipped `kratos.yml` does not set it.
 
 ### Added
 
-- A release image with a critical vulnerability that has a fix is not signed and does not become `:latest`: `just image-scan` checks its Fedora packages, node and npm packages first ([`CI.md`](CI.md)).
+- A release image with a critical vulnerability that has a fix is not signed and does not become `:latest`: `just image-scan` checks its Fedora packages, node and npm packages first, and fails too when it cannot see them or its database does not cover the image's Fedora release ([`CI.md`](CI.md)).
 
 ### Changed
 
 - OIDC sign-in, device grants included, sends such an account to `/auth/settings`; `prompt=none` gets `login_required`. `/api/forward-auth` answers it 401. A missing group is still refused first, and the ask comes before step-up.
 - Making someone a household admin also needs a passkey or a password on their account, beside the authenticator app or security key. The refusal names what is missing.
 - The sign-in page offers "Get a code by email" outside the closed password section, and the signed-out home page links it.
+- Dependencies: nothing the image ships changes. The e2e suite adds `pg` 8.23.1, for tests only.
 
 ### Fixed
 
 - An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin. A household admin, who can use neither code nor link, is told to ask another admin to remove their admin access first, or whoever runs the server. Until the person signs in again, Account shows what is set up but offers no change Kratos would refuse; the picture and signing out everywhere still work.
 - The admin page of a person with no password said Password "Set".
+- Account no longer says "Passkey added." after a refused save, or after a closed browser prompt, whether the person then reloads or moves through the browser history. A confirmation there now needs the result of its own attempt: the settings flow the change was sent to reports the save, new backup codes are on the page, or the new passkey name is in the list. It does show after a real save: most saves used to land on a fresh page that said nothing.
+- A picture change or passkey rename sent after the session ended leads back to Account once the person signs in, not to the home page.
 
 ## [0.25.0] - 2026-12-21
 

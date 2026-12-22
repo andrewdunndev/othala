@@ -2,21 +2,34 @@
 // a post swaps the page in place and, once swapped, the script puts the person where the answer is:
 //   - a refused code (aria-invalid) takes focus and scrolls to the field, so the error is announced and in view;
 //   - a saved change writes a one-line confirmation, in house voice for the action taken, into the card that was edited
-//     and focuses it (Kratos only says "saved", so the action is remembered from the submit);
+//     and focuses it (Kratos only says "saved", so the action is remembered from the submit), but only when the page
+//     shows that this attempt landed (see `landed`): a refused save leaves its action behind;
 //   - anything else scrolls back to the card that was edited.
 // The passkey and security-key ceremonies end in the script's own form.submit(), a native navigation, so they take the
-// same path. A response that is not this page (a re-sign-in) navigates for real.
+// same path; their action is remembered once the browser has made the key, so a closed prompt leaves none behind.
+// A response that is not this page (a re-sign-in) navigates for real.
 import { FLASH, LOST_KEYS, flashKey, webauthnFailure } from '../lib/settings-flash';
+import { cleanPasskeyName } from '../lib/passkey-names';
 
 const KEY = 'othala:settings-edit';
 const cardOf = (el: EventTarget | null) => (el instanceof Element ? el.closest<HTMLElement>('[data-card]') : null);
+/** `flow` is the settings flow the form posts to; `name` and `id` are what a passkey rename asked for. */
+type Edit = { card: string; action: string; flow: string | null; name?: string | null; id?: string };
 const remember = (el: EventTarget | null, action: string) => {
   // Backup-code results belong to Recovery, wherever the button that asked for them sits.
   const card = action.startsWith('lookup_secret') ? 'recovery' : (cardOf(el)?.id ?? 'sign-in');
   if (!card) return;
-  try { sessionStorage.setItem(KEY, JSON.stringify({ card, action })); } catch { /* storage unavailable */ }
+  // getAttribute: a control named "action" hides the property.
+  const form = el instanceof Element ? el.closest('form') : null;
+  const edit: Edit = { card, action, flow: new URL(form?.getAttribute('action') ?? '', location.href).searchParams.get('flow') };
+  if (form && action === 'passkey_rename') {
+    const sent = new FormData(form);
+    edit.name = cleanPasskeyName(sent.get('name'));
+    edit.id = String(sent.get('credential_id'));
+  }
+  try { sessionStorage.setItem(KEY, JSON.stringify(edit)); } catch { /* storage unavailable */ }
 };
-const take = (): { card: string; action: string } | null => {
+const take = (): Edit | null => {
   try {
     const raw = sessionStorage.getItem(KEY);
     sessionStorage.removeItem(KEY);
@@ -24,11 +37,26 @@ const take = (): { card: string; action: string } | null => {
   } catch { return null; }
 };
 
+// Whether this page shows that the remembered action landed. A Kratos save succeeds in the flow its form posted to, and
+// the saved page's own forms carry the next flow, so an earlier save never answers for a later attempt. New backup codes
+// save nothing until they are confirmed: Kratos shows them in that flow. A rename is the portal's own: its row shows it.
+const landed = (edit: Edit): boolean => {
+  if (edit.action === 'passkey_rename') {
+    const row = [...document.querySelectorAll<HTMLElement>('[data-credential-id]')].find((li) => li.dataset.credentialId === edit.id);
+    return !!edit.name && row?.querySelector<HTMLInputElement>('input[name="name"]')?.value === edit.name;
+  }
+  const proof = edit.action === 'lookup_secret_regenerate' ? '[name="lookup_secret_confirm"]' : '[data-flow-success]';
+  return document.querySelector<HTMLElement>('[data-flow]')?.dataset.flow === edit.flow && document.querySelector(proof) !== null;
+};
+
 // Ory's scripts only console.error (passkey) or alert (security key) a failed ceremony; say it on the card, then rethrow.
-let trigger: Element | null = null;
+let trigger: HTMLButtonElement | null = null;
 const create = navigator.credentials?.create.bind(navigator.credentials);
 if (create) {
-  navigator.credentials.create = (options) => create(options).catch((err: unknown) => {
+  navigator.credentials.create = (options) => create(options).then((made) => {
+    if (trigger) remember(trigger, flashKey(trigger.name, trigger.value));
+    return made;
+  }, (err: unknown) => {
     const slot = (trigger ? cardOf(trigger) : null)?.querySelector<HTMLElement>('[data-flash]') ?? document.querySelector<HTMLElement>('[data-flash]');
     const note = document.createElement('div');
     note.className = 'notice notice-danger';
@@ -118,7 +146,7 @@ const settle = () => {
   if (edit && wrong) {
     wrong.focus({ preventScroll: true });
     wrong.scrollIntoView({ block: 'center' });
-  } else if (edit && (filled || ((saved || edit.action === 'passkey_rename') && FLASH[edit.action]))) {
+  } else if (edit && (filled || (FLASH[edit.action] && landed(edit)))) {
     const slot = filled ?? document.getElementById(edit.card)?.querySelector<HTMLElement>('[data-flash]');
     if (slot) {
       if (!filled) {
@@ -134,6 +162,8 @@ const settle = () => {
       (codes ?? slot).scrollIntoView({ block: 'center' });
     }
   } else if (edit) {
+    // Kratos keeps an earlier save's line on its flow; under this attempt it would read as the answer.
+    if (!landed(edit)) saved?.remove();
     document.getElementById(edit.card)?.scrollIntoView({ block: 'start' });
   }
 };
@@ -215,7 +245,7 @@ document.addEventListener('click', (e) => {
   }
 
   const t = el?.closest<HTMLButtonElement>('button[onclick]') ?? null;
-  if (t) { trigger = t; remember(t, flashKey(t.name, t.value)); }
+  if (t) trigger = t;
 }, true);
 // Opening a rename puts the cursor in the name, so typing starts at once.
 document.addEventListener('change', (e) => {

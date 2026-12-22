@@ -209,7 +209,7 @@ function build(spec: Spec, state: DevSettingsState, extra: { recovered?: boolean
     issued_at: '2026-09-30T12:00:00Z',
     request_url: 'http://127.0.0.1/self-service/settings/browser',
     // A post lands on the next state, so the enhancement and native fallback can both be walked in dev.
-    ui: { action: `/auth/settings?dev-state=${spec.next}`, method: 'POST', nodes, messages },
+    ui: { action: `/auth/settings?dev-state=${spec.next}&flow=dev-flow-${spec.next}`, method: 'POST', nodes, messages },
     identity: undefined as unknown as SettingsFlow['identity'],
     state: extra.success ? 'success' : 'show_form',
   };

@@ -32,9 +32,12 @@ export const LOST_KEYS = new Set(['passkey_remove', 'webauthn_remove', 'totp_unl
 
 export const flashKey = (name: string, value: string): string => (name === 'method' ? `method:${value}` : name);
 
+/** Kratos's message id for a completed settings save. Other success messages (a recovery sign-in) report no save. */
+export const SAVED = 1050001;
+
 /** Kratos messages worth saying in the house voice, by message id. Anything else passes through. */
 const MESSAGES: Record<number, string> = {
-  1050001: 'Saved.',
+  [SAVED]: 'Saved.',
   1060001: "You're signed in with your setup code. Add a passkey now so signing in takes one tap.",
   4000008: "That code didn't work. Codes change every 30 seconds, so try the one showing now.",
 };

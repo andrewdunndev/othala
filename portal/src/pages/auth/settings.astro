@@ -45,7 +45,7 @@ import {
   passwordPanelOpen,
 } from '../../lib/settings-view';
 import { devSettings, isDevSettingsState } from '../../lib/settings-fixtures';
-import { FLASH, LOST_KEYS, RENAME_ERROR_COOKIE, RENAME_ERRORS, AVATAR_FLASH, AVATAR_FLASH_COOKIE, messageText } from '../../lib/settings-flash';
+import { FLASH, LOST_KEYS, RENAME_ERROR_COOKIE, RENAME_ERRORS, AVATAR_FLASH, AVATAR_FLASH_COOKIE, SAVED, messageText } from '../../lib/settings-flash';
 
 const cookie = Astro.request.headers.get('cookie') ?? undefined;
 const devParam = import.meta.env.DEV ? Astro.url.searchParams.get('dev-state') : null;
@@ -59,6 +59,14 @@ function mint(identityId: string, action: string): string {
     if (!dev) throw err;
     return '';
   }
+}
+
+const SELF = '/auth/settings';
+const signIn = `/auth/login?return_to=${encodeURIComponent(SELF)}`;
+/** Start a settings flow, first asking for the second step Kratos requires, so that step comes back here. */
+async function start({ identity, authenticator_assurance_level: aal }: Session) {
+  const who = aal === 'aal2' ? null : await getIdentity(identity!.id).catch(() => null);
+  return Astro.redirect(parseIdentity(who).settingsNeedAal2 ? browserFlows.login({ aal: 'aal2', returnTo: SELF }) : browserFlows.settings());
 }
 
 let session: Session | null;
@@ -85,10 +93,11 @@ if (dev) {
   try {
     session = await getSession(cookie);
   } catch {
+    // No return here: Kratos may still know the session, and would send the browser straight back.
     return Astro.redirect('/auth/login');
   }
   if (!session?.active || !session.identity) {
-    return Astro.redirect('/auth/login?return_to=' + encodeURIComponent('/auth/settings'));
+    return Astro.redirect(signIn);
   }
 
   // Unlike Kratos's browser logout, revokeSubject also ends Hydra's remembered login.
@@ -112,13 +121,9 @@ if (dev) {
   }
 
   const flowId = Astro.url.searchParams.get('flow');
-  if (!flowId) {
-    return Astro.redirect(browserFlows.settings(`${publicUrl}/auth/settings`));
-  }
+  if (!flowId) return start(session);
   const result = await getSettingsFlow(flowId, cookie);
-  if (result.kind !== 'ok') {
-    return Astro.redirect(browserFlows.settings(`${publicUrl}/auth/settings`));
-  }
+  if (result.kind !== 'ok') return start(session);
   flow = result.flow;
   // whoami omits metadata_admin and credentials. Display only: nothing is shown on error.
   try {
@@ -224,7 +229,7 @@ const lookupLabel: Record<string, string> = {
     <HeaderActions identityId={identity.id} isAdmin={isAdmin} />
   </Fragment>
 
-  <div class="settings">
+  <div class="settings" data-flow={flow.id}>
     {/* Owner of every disclosure checkbox: Enter on one submits this inert form, never the form it sits inside. */}
     <form id="disclosures" method="dialog" data-astro-reload hidden></form>
     <a class="back-link" href="/" data-astro-reload>← Home</a>
@@ -249,7 +254,7 @@ const lookupLabel: Record<string, string> = {
 
     <div class="settings-notices" role="status">
       {ui.messages?.filter((m) => !(devFlash && m.type === 'success')).map((m) => (
-        <div class={`notice notice-${kind(m.type)}`} data-flow-success={m.type === 'success' ? '' : undefined}>{messageText(m)}</div>
+        <div class={`notice notice-${kind(m.type)}`} data-flow-success={m.id === SAVED ? '' : undefined}>{messageText(m)}</div>
       ))}
       {signOutError && <div class="notice notice-danger">{signOutError}</div>}
       {keyless && !locked && <div class="notice notice-warning">Your apps open once you add {opensWith}.</div>}
