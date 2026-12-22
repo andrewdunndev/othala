@@ -105,6 +105,9 @@ async function saveName(page: Page, baseURL: string, traits: Record<string, stri
 }
 
 async function expectAppRefused(page: Page, baseURL: string): Promise<void> {
+  // Walked first: if the app opens instead, this says so, where a browser would only fail to resolve the app's name.
+  const last = (await walk(page.context(), baseURL, authorizeUrl(baseURL), (l) => l.origin === APP_ORIGIN || l.pathname === '/auth/settings')).at(-1)!;
+  expect(`${last.origin}${last.pathname}`, 'the app sends the person to settings').toBe(`${baseURL}/auth/settings`);
   await page.goto(authorizeUrl(baseURL), { waitUntil: 'networkidle' });
   await expect(page, 'the app sends the person to settings').toHaveURL(/\/auth\/settings\?flow=/);
   await expect(page.getByText(SENTENCE)).toBeVisible();
