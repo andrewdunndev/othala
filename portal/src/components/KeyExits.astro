@@ -1,0 +1,28 @@
+---
+// The ways on for a signed-in account with neither a passkey nor a password whose session is past the settings window:
+// Kratos wants a fresh sign-in before it saves, and a refresh flow offers such an account no method.
+
+import { browserFlows } from '../lib/kratos';
+import { signLogoutToken } from '../lib/logout';
+
+interface Props {
+  identityId?: string;
+  /** The account holds an authenticator app or security key, which alone renews the window. */
+  secondFactor: boolean;
+}
+
+const { identityId, secondFactor } = Astro.props;
+const secondStep = browserFlows.login({ aal: 'aal2', refresh: true, returnTo: '/auth/settings' });
+---
+<div class="key-exits" data-testid="key-exits">
+  <p>This account has no passkey or password yet. To add one, sign in again. You can:</p>
+  <ul>
+    {secondFactor && <li><a href={secondStep} data-astro-reload>Use your authenticator app or security key</a>.</li>}
+    <li>Sign out here, then get a new code by email.</li>
+    <li>Ask a household admin for a setup link. It works without signing out.</li>
+  </ul>
+  <form method="POST" enctype="application/x-www-form-urlencoded" action="/auth/logout" data-astro-reload>
+    <input type="hidden" name="csrf_token" value={identityId ? signLogoutToken(identityId) : ''} />
+    <button type="submit" class="button button-primary">Sign out</button>
+  </form>
+</div>
