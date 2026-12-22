@@ -8,6 +8,14 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-21
+
+### Upgrade notes
+
+- **Kratos and Hydra traces stop.** `OTHALA_OTLP_ENDPOINT` now turns on portal tracing only. If you vendor `kratos.yml` or `hydra.yml`, delete the `tracing` block from your copy before you point the endpoint at a TLS collector: that block sends plaintext.
+- **Old signature checks fail.** This release is signed with the dunn.dev estate key, not keyless, so a `cosign verify` with `--certificate-identity*` rejects it. Switch to the command in [`DEPLOY.md`](DEPLOY.md#images) before you move the pin; v0.24.0 and earlier still need the old one.
+- **`OTEL_EXPORTER_OTLP_*` no longer reaches the exporter.** Headers, compression, timeout and TLS files set that way are ignored. For TLS, set the three `OTHALA_OTLP_TLS_*` paths; the other settings have no replacement.
+
 ### Added
 
 - The portal exports traces over mutual TLS: set `OTHALA_OTLP_TLS_CA`, `OTHALA_OTLP_TLS_CERT` and `OTHALA_OTLP_TLS_KEY` to file paths and it connects to `https://<OTHALA_OTLP_ENDPOINT>/v1/traces`, trusting that CA only. With one or two of them set, tracing is off and one stderr line names what is missing. A renewed certificate is picked up within about a minute, without a restart. `OTHALA_OTLP_HOST_NAME` sets the resource `host.name`.
