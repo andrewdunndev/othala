@@ -4,9 +4,8 @@
 import type { BrowserContext, Page } from '@playwright/test';
 // @ts-expect-error pg ships no types, and one UPDATE needs none
 import pg from 'pg';
-import { test, expect, computeTotp, enrollTotpSecret, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
+import { test, expect, adminAal2Context, computeTotp, enrollTotpSecret, GRAFANA_CLIENT_ID, GRAFANA_REDIRECT_URI } from '../fixtures';
 import { createIdentityCodeOnly, createIdentityWithPassword, TEST_PASSWORD } from '../actions/identity';
-import { adminApi } from '../actions/kratos-admin';
 import { loginViaJsonApi } from '../actions/login';
 import { forRecipient, waitForMessage } from '../actions/mail';
 import { requireEnv, walk } from '../actions/oidc';
@@ -83,6 +82,19 @@ async function expectAppOpens(page: Page, baseURL: string): Promise<void> {
   expect(last.searchParams.get('code'), 'with a code').toBeTruthy();
 }
 
+/** The exits are up, and the one settings form left is the profile one: Kratos would refuse every other method. */
+async function expectOnlyWhatWorks(page: Page): Promise<void> {
+  await expect(page.getByTestId('key-exits')).toBeVisible();
+  await expect(page.getByTestId('reauth-notice')).toHaveCount(0);
+  const methods = await page.locator('input[type="hidden"][name="method"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect(methods.length, 'the profile form stays').toBeGreaterThan(0);
+  expect([...new Set(methods)], 'nothing Kratos would refuse is offered').toEqual(['profile']);
+  await expect(page.locator('[name^="passkey_"], [name^="webauthn_"], [name^="totp_"], [name^="lookup_secret_"], [name="password"], input[type="email"]')).toHaveCount(0);
+  await expect(page.getByText(/Set up authenticator app|Add (a|another) security key|Get backup codes|Make new codes|Confirm it's you/)).toHaveCount(0);
+  await expect(page.locator('a[href*="/self-service/login/browser?refresh=true"]'), 'no link to a refresh that offers nothing').toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save profile' })).toBeVisible();
+}
+
 async function expectAppRefused(page: Page, baseURL: string): Promise<void> {
   await page.goto(authorizeUrl(baseURL), { waitUntil: 'networkidle' });
   await expect(page, 'the app sends the person to settings').toHaveURL(/\/auth\/settings\?flow=/);
@@ -114,9 +126,7 @@ test('ZZG3 — past the window settings and the refresh flow show the exits, and
 
   const exits = page.getByTestId('key-exits');
   await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
-  await expect(exits).toBeVisible();
-  await expect(page.getByTestId('reauth-notice')).toHaveCount(0);
-  await expect(page.locator('button[name="passkey_register_trigger"], input[name="password"]'), 'nothing Kratos would refuse is offered').toHaveCount(0);
+  await expectOnlyWhatWorks(page);
 
   await page.goto(`${baseURL}/self-service/login/browser?refresh=true&return_to=${encodeURIComponent(`${baseURL}/auth/settings`)}`, { waitUntil: 'networkidle' });
   await expect(page).toHaveURL(/\/auth\/login\?flow=/);
@@ -141,6 +151,7 @@ test('ZZG4 — past the window an authenticator app is an exit too: its code ren
   await lapse(page.context(), baseURL);
 
   await page.goto(`${baseURL}/auth/settings`, { waitUntil: 'networkidle' });
+  await expectOnlyWhatWorks(page);
   await page.getByTestId('key-exits').getByRole('link', { name: 'Use your authenticator app or security key' }).click();
   await page.locator('input[name="totp_code"]').fill(await computeTotp(secret));
   await page.getByRole('button', { name: 'Verify code' }).click();
@@ -150,14 +161,41 @@ test('ZZG4 — past the window an authenticator app is an exit too: its code ren
   await expectAppOpens(page, baseURL);
 });
 
-test('ZZG5 — a setup code from an admin works while still signed in past the window, and a credential then saves', async ({ page, baseURL, kratosAdminURL }) => {
+test('ZZG4b — a new code signs in an account with an authenticator app; the app it asks for leads to the code step, then to settings, and opens once a password is added', async ({ page, baseURL, kratosAdminURL }) => {
+  const who = await createIdentityCodeOnly({ ...person('zzg4b'), kratosAdminURL });
+  await recover(page, baseURL, who.email);
+  const secret = await enrollTotpSecret(page.context(), baseURL);
+  await page.context().clearCookies();
+  await recover(page, baseURL, who.email);
+
+  await page.goto(authorizeUrl(baseURL), { waitUntil: 'networkidle' });
+  await page.locator('input[name="totp_code"]').fill(await computeTotp(secret));
+  await page.getByRole('button', { name: 'Verify code' }).click();
+  await expect(page).toHaveURL(/\/auth\/settings\?flow=/);
+  await expect(page.getByText(SENTENCE)).toBeVisible();
+  await addPassword(page, baseURL);
+  await expectAppOpens(page, baseURL);
+});
+
+test('ZZG5 — a setup link from the admin page works while still signed in past the window, and a credential then saves', async ({ browser, page, baseURL, kratosAdminURL }) => {
   const who = await createIdentityCodeOnly({ ...person('zzg5'), kratosAdminURL });
   await recover(page, baseURL, who.email);
   await lapse(page.context(), baseURL);
   const before = await getSession(page.context(), baseURL);
 
-  const issued = await adminApi(kratosAdminURL, 'POST', 'recovery/code', { identity_id: who.id, expires_in: '1h' });
-  const { recovery_link: link, recovery_code: code } = (await issued.json()) as { recovery_link: string; recovery_code: string };
+  const admin = await createIdentityWithPassword({ ...person('zzg5.admin'), isAdmin: true, kratosAdminURL });
+  const adminCtx = await adminAal2Context({ browser, email: admin.email, password: TEST_PASSWORD, baseURL });
+  let link = '';
+  let code = '';
+  try {
+    const adminPage = await adminCtx.newPage();
+    await adminPage.goto(`${baseURL}/admin/users/${who.id}`, { waitUntil: 'networkidle' });
+    await adminPage.getByRole('button', { name: 'Get setup link' }).click();
+    link = await adminPage.locator('#recoveryUrl').inputValue();
+    code = await adminPage.locator('#recoveryCode').inputValue();
+  } finally {
+    await adminCtx.close();
+  }
   await page.goto(link, { waitUntil: 'networkidle' });
   await redeem(page, code);
   expect((await getSession(page.context(), baseURL))!.id, 'the code starts a new session').not.toBe(before!.id);
