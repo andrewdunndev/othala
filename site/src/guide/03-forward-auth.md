@@ -23,6 +23,6 @@ The portal verifies the session with Kratos, then re-resolves the identity throu
 
 The answer is a status, and each status means one thing.
 
-200 sets the `X-Kratos-Authenticated-Identity-Id` and `-Username` headers from the server-verified identity, and the app sees those headers: the edge strips its cookies. 401 is no usable session or a second-factor step-up due, and is the only denial an edge may turn into a login redirect. 403 is a refusal on the merits or a bad group parameter. 503 means Kratos never answered; folded into 403 it would turn an outage into an endless bounce.
+200 sets the `X-Kratos-Authenticated-Identity-Id` and `-Username` headers from the server-verified identity, and the app sees those headers: the edge strips its cookies. 401 is no usable session, a second-factor step-up due, or an account with no passkey or password yet, and is the only denial an edge may turn into a login redirect. 403 is a refusal on the merits or a bad group parameter. 503 means Kratos never answered; folded into 403 it would turn an outage into an endless bounce.
 
 > `ARCHITECTURE.md` § The forward-auth request path has the contract.

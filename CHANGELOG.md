@@ -8,6 +8,21 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **An account with neither a passkey nor a password no longer reaches any app.** It signs in by an emailed code or a setup link, and its next app sign-in lands on Account until the person adds a passkey or a password; either will do. An app that is already open stays open until it next asks for sign-in. An app behind `othala-forward-auth` asks on every request, so it closes at once. To find these accounts, look for Passkeys "None" and Password "Not set" on a person's admin page; to help one, send a setup link, which also works while they are signed in. Accounts with a passkey or a password see no change.
+
+### Changed
+
+- OIDC sign-in, device grants included, sends such an account to `/auth/settings`; `prompt=none` gets `login_required`. `/api/forward-auth` answers it 401. A missing group is still refused first, and the ask comes before step-up.
+- Making someone a household admin also needs a passkey or a password on their account, beside the authenticator app or security key. The refusal names what is missing.
+- The sign-in page offers "Get a code by email" outside the closed password section, and the signed-out home page links it.
+
+### Fixed
+
+- An account with neither a passkey nor a password was stuck five minutes after signing in: every save in Account led to an empty sign-in page, and recovery sent it home. Account and that page now name the ways on: the authenticator app or security key if there is one, signing out for a new code by email, or a setup link from an admin.
+- The admin page of a person with no password said Password "Set".
+
 ## [0.25.0] - 2026-12-21
 
 ### Upgrade notes

@@ -40,7 +40,7 @@ step 3 is refused. Lower first, remove, then raise again:
 ## An admin
 
 With a second admin present, revoke the target's admin access first (the portal blocks only revoking the last admin),
-then follow the sequence above for an elevated member, then grant admin access back once they hold a second factor.
+then follow the sequence above for an elevated member, then grant admin access back once they hold a passkey or password and a second factor.
 A sole admin has no one to run this; follow Step D of `docs/runbooks/admin-recovery.md`.
 
 ## Related
