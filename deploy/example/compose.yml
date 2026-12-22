@@ -7,7 +7,7 @@
 
 services:
   render:
-    image: registry.gitlab.com/dunn.dev/othala:v0.26.0
+    image: registry.gitlab.com/dunn.dev/othala:v0.26.0@sha256:e4793c37860292f42ab24a875021faa810c0429fa830f778a284033d8964d834
     restart: "no"
     user: "10000:10000"
     command: ["node", "dist/server/config.mjs", "render"]
@@ -135,7 +135,7 @@ services:
       start_period: 20s
 
   othala:
-    image: registry.gitlab.com/dunn.dev/othala:v0.26.0
+    image: registry.gitlab.com/dunn.dev/othala:v0.26.0@sha256:e4793c37860292f42ab24a875021faa810c0429fa830f778a284033d8964d834
     restart: unless-stopped
     env_file: [othala.env, secrets.env]
     read_only: true
