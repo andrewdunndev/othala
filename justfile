@@ -153,7 +153,7 @@ image-floor image="" max_mb="390":
     [ "$fail" = 0 ] && echo "image-floor: PASS"
     exit "$fail"
 
-# the release gate on known vulnerabilities (needs network; CI's scan-image job runs it before promote-image): fails on any critical that has a fix, in the image's Fedora packages, its node binary or its npm packages, the ones dist/ inlines included. `image` is a syft source, such as registry:<ref>@sha256:... or oci-archive:<file>. It also fails when a tool is not its pinned build, when the database cannot be fetched, or when the scan did not see the Fedora packages, node or the inlined packages: an empty result from a blind scan is not a pass. syft lists the packages because grype alone cannot select the cataloger that reads the image's othala-bundled.cdx.json. grype, not trivy: trivy has no Fedora data and reports nothing for it. An exception is an `ignore` entry with a reason in .grype.yaml, which grype reads from the repo root.
+# the release gate on known vulnerabilities (needs network; CI's scan-image job runs it before promote-image): fails on any critical that has a fix, in the image's Fedora packages, its node binary or its npm packages, the ones dist/ inlines included. `image` is a syft source, such as registry:<ref>@sha256:... or oci-archive:<file>. It also fails when a tool is not its pinned build, when the database cannot be fetched, when the database does not know the image's Fedora release, or when the scan did not see the Fedora packages, node or the inlined packages: an empty result from a blind scan is not a pass. syft lists the packages because grype alone cannot select the cataloger that reads the image's othala-bundled.cdx.json. grype, not trivy: trivy has no Fedora data and reports nothing for it. An exception is an `ignore` entry with a reason in .grype.yaml, which grype reads from the repo root.
 image-scan image:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -176,6 +176,9 @@ image-scan image:
     [ "$rpms" -gt 0 ] && [ "$node" -gt 0 ] && [ "$inlined" -gt 0 ] || fail "blind scan: saw $rpms Fedora packages, $node node binaries and $inlined copies of astro; none may be 0"
     wait "$db" || fail "grype could not fetch its database"
     db=
+    # grype matches nothing, and says nothing, for a Fedora release its database does not know
+    os=$(jq -r '.distro | "\(.id):\(.versionID)"' "$tmp/sbom.json")
+    "$tmp/grype" db search --distro "$os" --pkg openssl -o json > "$tmp/os.json" || fail "the database has no advisories for $os, so the scan cannot see its packages"
     "$tmp/grype" "sbom:$tmp/sbom.json" -q -o "json=$tmp/scan.json" || fail "grype could not scan {{ image }}"
     jq -r '[.matches[] | select(.vulnerability.fix.state == "fixed")] | group_by(.vulnerability.severity)[] | "image-scan: \(length) fixable \(.[0].vulnerability.severity)"' "$tmp/scan.json"
     critical=$(jq -r '[.matches[] | select(.vulnerability.fix.state == "fixed" and .vulnerability.severity == "Critical") | "\(.vulnerability.id) \(.artifact.name) \(.artifact.version), fixed in \(.vulnerability.fix.versions | join(" or "))"] | unique[]' "$tmp/scan.json")
