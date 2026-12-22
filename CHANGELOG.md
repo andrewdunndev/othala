@@ -15,6 +15,8 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Changed
 
+- The release image is signed with the dunn.dev estate key instead of keyless (pipeline catalog 4.23.0 to 5.1.1). Verify with `cosign verify --key estate.pub --insecure-ignore-tlog=true`; [`DEPLOY.md`](DEPLOY.md#images) says where `estate.pub` is. A check by `--certificate-identity*` fails on releases from this one on; v0.24.0 and earlier stay keyless-signed. Signing still happens only on a protected tag, after e2e, before `:latest` moves.
+- The portal image's runtime base and the check jobs' image move to the catalog's 5.1.1 (`ci-runtime-node`, `ci-node`), still on Node 26.15.1.
 - Portal trace exports are gzipped, in plaintext mode too, and up to 4096 spans (was 2048) wait while an export is in flight. `OTEL_EXPORTER_OTLP_*` variables no longer reach the exporter: before, headers, compression, timeout and TLS files set there took effect.
 - Trace redaction is one rule table (`RULES` in `portal/src/server/otel.mjs`). It now also scrubs `url.path` and `http.route` and deletes `db.statement` and `db.query.text`.
 
