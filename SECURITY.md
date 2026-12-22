@@ -13,7 +13,21 @@ goes to Ory (<https://www.ory.sh/docs/ecosystem/security>); a note here is still
 
 One maintainer reads reports on a best-effort basis: no timetable, no on-call and no bounty. The
 intent is a coordinated disclosure: the fix lands privately, ships in a release, then is published,
-with credit unless you decline it. Fixes land on the newest tag only; older tags are not backported.
+with credit unless you decline it.
+
+## Supported versions
+
+| Version | Security fixes |
+|---|---|
+| The newest tag | yes |
+| Every older tag | no, and nothing is backported |
+
+A fix in the image's runtime base ships the same way, as a new patch release ([`CI.md`](CI.md)).
+
+**Planned, not in force:** once the [standalone release contract](DEPLOY.md#planned-the-standalone-release-contract)
+starts, this table lists each supported `vX.Y` line with the date its support ends, and each image's SBOM and build
+provenance can be verified as cosign attestations. Today a release is signed, and its SBOM is a release asset that carries
+no attestation.
 
 ## The trust boundary
 
