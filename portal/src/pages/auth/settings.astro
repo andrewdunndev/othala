@@ -93,7 +93,8 @@ if (dev) {
   try {
     session = await getSession(cookie);
   } catch {
-    return Astro.redirect(signIn);
+    // No return here: Kratos may still know the session, and would send the browser straight back.
+    return Astro.redirect('/auth/login');
   }
   if (!session?.active || !session.identity) {
     return Astro.redirect(signIn);

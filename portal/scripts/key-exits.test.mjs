@@ -54,12 +54,13 @@ function settingsFlow(state) {
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** Render a page as `who` sees it; `who` null is signed out, `lookup` the status of the admin identity read. */
-async function visit(page, path, { who = null, flow, age = 0, lookup = 200, aal = 'aal1' } = {}) {
+/** Render a page as `who` sees it; `who` null is signed out, `lookup` the status of the admin identity read, `whoami` of the session read. */
+async function visit(page, path, { who = null, flow, age = 0, lookup = 200, aal = 'aal1', whoami = 200 } = {}) {
   vi.stubGlobal('fetch', async (req) => {
     const { pathname } = new URL(String(req?.url ?? req));
     if (pathname.startsWith('/admin/identities/')) return json(lookup, lookup === 200 ? who : { error: { code: lookup } });
     if (pathname === '/sessions/whoami') {
+      if (whoami !== 200) return json(whoami, { error: { code: whoami } });
       return who ? json(200, session(aal, ['code_recovery'], { identity: whoamiIdentity(who), authenticated_at: new Date(Date.now() - age * 60_000) })) : json(401, { error: { code: 401 } });
     }
     return flow ? json(200, flow) : json(404, { error: { code: 404 } });
@@ -287,6 +288,11 @@ describe('/auth/settings asks for the second step itself, so the step comes back
 
   test('a signed-out visit signs in first and comes back', async () => {
     assert.equal((await visit('settings', '/auth/settings')).to, '/auth/login?return_to=%2Fauth%2Fsettings');
+  });
+
+  // Kratos would answer that login with "already signed in" and send it straight back here, over and over.
+  test('an unreadable session goes to sign in without a return here', async () => {
+    for (const way of ways) assert.equal((await visit('settings', way, { who: keyed, whoami: 503 })).to, '/auth/login', way);
   });
 
   test.each(['avatar', 'passkey-name'])('POST /auth/%s ends on the settings page, refused or signed out', async (name) => {
