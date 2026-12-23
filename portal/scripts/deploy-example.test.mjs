@@ -54,8 +54,14 @@ const declaredVersion = (pkgText, changelogText) => {
   assert.equal(pkg, heading, 'package.json version is the newest changelog release heading');
   return pkg;
 };
-// A release tag names the tree it was cut from.
-const tagNamesTree = (tag, version) => tag === undefined || tag === '' || tag === `v${version}`;
+// A release tag names the tree it was cut from, or is a later patch of it: the pipeline tags a dependency-only merge
+// (patch_tag_files in .gitlab-ci.yml) without a release commit, so the tree still declares the release before.
+const tagNamesTree = (tag, version) => {
+  if (tag === undefined || tag === '') return true;
+  const [, minor, patch] = tag.match(/^v(\d+\.\d+)\.(\d+)$/) ?? [];
+  const at = version.lastIndexOf('.');
+  return minor === version.slice(0, at) && Number(patch) >= Number(version.slice(at + 1));
+};
 const exampleTag = (image) => image.split('@')[0].split(':').pop();
 
 test('render and portal run one othala image', () => {
@@ -84,6 +90,13 @@ test('the version rule reads a released tree and an unreleased tree the same way
   assert.ok(tagNamesTree('v0.19.0', '0.19.0'));
   assert.ok(tagNamesTree(undefined, '0.19.0'));
   assert.ok(!tagNamesTree('v0.18.0', '0.19.0'));
+  // an automatic patch tag runs ahead of the declared version, within its minor only
+  assert.ok(tagNamesTree('v0.19.2', '0.19.0'));
+  assert.ok(tagNamesTree('v0.19.10', '0.19.9'));
+  assert.ok(!tagNamesTree('v0.19.1', '0.19.2'));
+  assert.ok(!tagNamesTree('v0.20.0', '0.19.0'));
+  assert.ok(!tagNamesTree('v1.19.0', '0.19.0'));
+  assert.ok(!tagNamesTree('v0.19.1-rc.1', '0.19.0'));
   assert.ok(!tagNamesTree('0.19.0', '0.19.0'));
   // package.json bumped ahead of the changelog, or the changelog ahead of package.json
   assert.throws(() => declaredVersion(pkg('0.19.0'), unreleased));

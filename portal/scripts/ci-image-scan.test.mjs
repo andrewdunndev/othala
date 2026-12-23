@@ -25,3 +25,13 @@ test('promote-image waits on scan-image, and a failed scan is a failed pipeline'
   assert.equal(scan.allow_failure, undefined);
   assert.equal(scan.when, undefined);
 });
+
+test('the automatic patch tag watches the dependency files the image is built from, and no others', () => {
+  const root = new URL('../../', import.meta.url);
+  const watched = ci.include.filter((i) => i.inputs?.patch_tag_files);
+  assert.deepEqual(watched.map((i) => i.inputs.job_name), ['build-othala']);
+  const { containerfile, patch_tag_files } = watched[0].inputs;
+  const copied = readFileSync(fileURLToPath(new URL(containerfile, root)), 'utf8')
+    .match(/^COPY (.*) portal\/$/m)[1].split(' ').filter((f) => /package(-lock)?\.json$/.test(f));
+  assert.deepEqual(patch_tag_files.split(' '), [containerfile, ...copied]);
+});

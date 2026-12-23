@@ -75,6 +75,8 @@ include:
       context: .
       tag_pipeline: true
       promote_later: true
+      # A merge that only moves these tags the next patch release (CI.md, "A dependency-only merge").
+      patch_tag_files: "portal/Containerfile portal/package.json portal/package-lock.json"
 
   # Signs the release image and moves :latest once e2e passes; the package
   # stage sits after e2e and before the release jobs.
