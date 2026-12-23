@@ -8,8 +8,15 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-23
+
+### Upgrade notes
+
+- **Check `OTHALA_CONTACT_RECIPIENT` if its value has quotes or extra text.** The contact form's mail library no longer repairs a malformed address: `"admin@example.org"` with the quotes in the value, or `admin@example.org Home`, was delivered before and now fails, and the form reports an error. `admin@example.org`, `Home <admin@example.org>` and a comma-separated list work as before. Mail that Kratos sends is not affected.
+
 ### Changed
 
+- The portal sends contact mail with nodemailer 11.1.0 (was 10.6.10) and renders guides with marked 18.4.4 (was 18.4.2).
 - portal and site resolve `css-select` to `^7.0.0` through an npm override, which moves `domutils` from 3.2.2 to 4.1.2, past six advisories (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-5pwf-qwq7-cwxj, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w). Only the build tooling uses it (astro, through svgo); the image never held its code, only its name in the package list. Drop the override with the `css-what` one, once svgo declares `css-select` `^7`.
 - The pipeline catalog moves from 5.1.1 to 6.1.0, and with it the portal image's runtime base (`ci-runtime-node`) and the check jobs' image (`ci-node`), still on Node 26.15.1. The base no longer ships npm, npx, microdnf or rpm, so the image shrinks from 352 MB (v0.26.0) to 263 MB. `just image-floor` caps it at 290 MB, and `just pipeline-node` no longer asks the catalog's `ci` image, which has no Node since 5.5.0.
 - A release's version tag appears in the registry only after e2e, the upgrade test and the vulnerability scan have passed on that image and it is signed. A failed release used to leave its version tag on an unsigned image.
