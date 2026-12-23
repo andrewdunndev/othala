@@ -1,5 +1,6 @@
 // The version tag of a release image, given only after the checks (CI.md, "No version tag before the checks").
-//   check    fails when a version tag already exists: one tag pipeline publishes, once.
+//   check    fails when a version tag already exists (one tag pipeline publishes, once), or when a pipeline, project or
+//            group variable sets VERSION or AUTH_VERSION, which would outrank the candidate name in the build and e2e jobs.
 //   publish  puts the candidate this pipeline built, tested, scanned and signed under the version tag, byte for byte.
 // Tag pipelines only. No dependencies: it runs before any install. portal/scripts/version-tag.test.mjs runs it on a fake registry.
 import { createHash } from 'node:crypto';
@@ -88,6 +89,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const reg = registry({ origin: `https://${env('CI_REGISTRY')}`, user: env('CI_REGISTRY_USER'), password: env('CI_REGISTRY_PASSWORD') });
     const mode = process.argv[2];
     if (mode === 'check') {
+      for (const name of ['VERSION', 'AUTH_VERSION']) {
+        if (process.env[name] !== undefined) throw new Error(`${name} is set from outside the pipeline file; a release takes no override`);
+      }
       await check(reg, { repos, version });
       console.log(`version-tag: ${version} is not published yet`);
     } else if (mode === 'publish') {

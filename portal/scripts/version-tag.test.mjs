@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, beforeEach, test } from 'vitest';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -14,49 +15,81 @@ const reference = { tag: '!reference', collection: 'seq', resolve: (seq) => ({ $
 const load = () => parse(readFileSync(fileURLToPath(new URL('../../.gitlab-ci.yml', import.meta.url)), 'utf8'), { customTags: [reference] });
 
 const BUILDS = ['build-othala', 'build-e2e-tester'];
-const GATES = ['e2e', 'e2e-upgrade', 'scan-image'];
 const AFTER = ['sbom-othala', 'create-release', 'upload-release-assets'];
 const needsOf = (job) => (job.needs ?? []).map((n) => (typeof n === 'string' ? { job: n } : n));
+
+const PROTECTED_TAG = '$CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"';
+// these jobs decide whether a version appears, so they are pinned whole (publish-version and version-unpublished but for the image)
+const PINNED = {
+  // the component supplies the rest; a stage, needs, script or `when` here would take it out from behind the checks
+  'promote-image': { rules: [{ if: PROTECTED_TAG }] },
+  'version-unpublished': { stage: 'verify', rules: [{ if: '$CI_COMMIT_TAG' }], script: ['just version-unpublished'] },
+  'publish-version': {
+    stage: 'package',
+    interruptible: false,
+    needs: [{ job: 'build-othala', artifacts: true }, 'promote-image'],
+    variables: { CANDIDATE: 'candidate-$CI_PIPELINE_ID' },
+    rules: [{ if: PROTECTED_TAG }],
+    script: ['just publish-version'],
+  },
+};
+const GATES = {
+  e2e: ['cd e2e', 'bash validate.sh'],
+  'e2e-upgrade': ['just e2e-upgrade'],
+  'scan-image': ['just image-scan "registry:${CONTAINER_IMAGE_NAME}@${CONTAINER_IMAGE_DIGEST}"'],
+};
+const isDeep = (a, b) => { try { assert.deepEqual(a, b); return true; } catch { return false; } };
 
 function problems(ci) {
   const found = [];
   const bad = (cond, text) => cond && found.push(text);
   const rules = (name) => {
-    const own = ci[name].rules ?? (ci[name].extends && ci[ci[name].extends].rules);
+    const own = ci[name].rules ?? ci[ci[name].extends].rules;
     return own.$ref ? own.$ref.reduce((at, key) => at[key], ci) : own;
   };
-  const onTag = (name) => rules(name).find((r) => /^\$CI_COMMIT_TAG\b/.test(r.if));
-  const stage = (name) => ci.stages.indexOf(ci[name].stage ?? ci[ci[name].extends]?.stage);
-  const input = (component, name) => ci.include.find((i) => i.component?.includes(`/${component}@`) && (!name || i.inputs.job_name === name)).inputs;
-  const candidate = ci['publish-version'].variables.CANDIDATE;
+  const onTag = (name) => rules(name).find((r) => r.if === '$CI_COMMIT_TAG');
+  const images = ci.include.filter((i) => i.component?.includes('/container-image@')).map((i) => i.inputs);
+  const candidate = PINNED['publish-version'].variables.CANDIDATE;
 
-  bad(!/\$CI_PIPELINE_ID$/.test(candidate) || /^v?\d/.test(candidate), 'the candidate tag is not a per-pipeline name');
-  for (const name of BUILDS) bad(onTag(name)?.variables?.VERSION !== candidate, `${name} does not push the candidate tag`);
-  for (const name of ['e2e', 'e2e-upgrade']) bad(onTag(name)?.variables?.AUTH_VERSION !== candidate, `${name} does not test the candidate tag`);
-  for (const [name, job] of Object.entries(ci)) {
-    const vars = [job?.variables, ...(Array.isArray(job?.rules) ? job.rules.map((r) => r.variables) : []), ...(Array.isArray(job) ? job.map((r) => r?.variables) : [])];
-    bad(vars.some((v) => v && /CI_COMMIT_(TAG|REF_NAME)/.test(JSON.stringify(v))), `${name} is handed the version`);
+  for (const [name, want] of Object.entries(PINNED)) {
+    const { image, ...job } = ci[name];
+    bad(!isDeep(job, want), `${name} is not the pinned job`);
   }
 
-  bad(input('container-image', 'build-othala').promote_later !== true, 'build-othala moves :latest itself');
-  const promoteStage = ci.stages.indexOf(input('container-promote').stage);
-  for (const name of GATES) {
+  bad(!isDeep(images.map((i) => i.job_name).sort(), [...BUILDS].sort()), 'an image build this test does not know');
+  bad(images.find((i) => i.job_name === 'build-othala')?.promote_later !== true, 'build-othala moves :latest itself');
+  for (const name of BUILDS) {
+    bad(onTag(name)?.variables?.VERSION !== candidate, `${name} does not push the candidate tag`);
+    bad(!isDeep(ci[name].needs, [{ job: 'version-unpublished', optional: true }]), `${name} does not wait on version-unpublished`);
+  }
+  for (const name of ['e2e', 'e2e-upgrade']) bad(onTag(name)?.variables?.AUTH_VERSION !== candidate, `${name} does not test the candidate tag`);
+  for (const [name, job] of Object.entries(ci)) {
+    if (name === 'include' || name === 'workflow' || job === null || typeof job !== 'object') continue;
+    // everything but the conditions: a variable, a script line or a hook that names the version
+    const rest = JSON.stringify(job, (key, value) => (key === 'if' ? undefined : value));
+    bad(/CI_COMMIT_(TAG|REF_NAME|REF_SLUG)/.test(rest), `${name} is handed the version`);
+  }
+
+  const promoteStage = ci.stages.indexOf(ci.include.find((i) => i.component?.includes('/container-promote@')).inputs.stage);
+  for (const [name, script] of Object.entries(GATES)) {
     const job = ci[name];
     const rule = onTag(name);
     bad(!rule || rule.when || rule.allow_failure || job.when || job.allow_failure, `${name} can be skipped or ignored on a tag`);
-    bad(stage(name) < 0 || stage(name) >= promoteStage, `${name} is not in a stage before promote-image`);
+    const stage = ci.stages.indexOf(job.stage ?? ci[job.extends]?.stage);
+    bad(stage < 0 || stage >= promoteStage, `${name} is not in a stage before promote-image`);
+    bad(!isDeep(job.script, script), `${name} does not run the pinned check`);
   }
-  bad(ci['promote-image'].needs !== undefined, 'promote-image has a needs list, so it no longer waits on every earlier stage');
-  bad(ci['promote-image'].when || ci['promote-image'].allow_failure, 'promote-image can be ignored');
-
-  const last = ci['publish-version'];
-  bad(!needsOf(last).some((n) => n.job === 'promote-image' && !n.optional), 'publish-version does not wait on promote-image');
-  bad(!needsOf(last).some((n) => n.job === 'build-othala' && n.artifacts !== false && !n.optional), 'publish-version does not get the built digest');
-  bad(last.when || last.allow_failure || rules('publish-version').some((r) => r.when || r.allow_failure), 'publish-version runs whatever failed before it');
-  bad(!onTag('version-unpublished') || ci['version-unpublished'].allow_failure || stage('version-unpublished') >= promoteStage, 'a published version does not stop the pipeline');
-  for (const name of AFTER) bad(!needsOf(ci[name]).some((n) => n.job === 'publish-version'), `${name} does not wait on the version tag`);
+  for (const name of AFTER) bad(!needsOf(ci[name]).some((n) => n.job === 'publish-version' && !n.optional), `${name} does not wait on the version tag`);
   return found;
 }
+
+test('the recipes run the script and pass its result on', () => {
+  const justfile = readFileSync(fileURLToPath(new URL('../../justfile', import.meta.url)), 'utf8');
+  for (const [recipe, mode] of [['version-unpublished', 'check'], ['publish-version', 'publish']]) {
+    const body = justfile.match(new RegExp(`^${recipe}:\\n((?:[ \\t]+.*\\n)+)`, 'm'))?.[1];
+    assert.equal(body, `    node scripts/version-tag.mjs ${mode}\n`, recipe);
+  }
+});
 
 test('no version tag before e2e, e2e-upgrade and scan-image pass', () => assert.deepEqual(problems(load()), []));
 
@@ -67,12 +100,19 @@ const broken = {
   'e2e-upgrade may fail': [(ci) => (ci['e2e-upgrade'].allow_failure = true), 'e2e-upgrade can be skipped or ignored on a tag'],
   'scan-image is manual': [(ci) => (ci['scan-image'].when = 'manual'), 'scan-image can be skipped or ignored on a tag'],
   'e2e has no tag rule': [(ci) => ci.e2e.rules.shift(), 'e2e can be skipped or ignored on a tag'],
+  'e2e ignores its result': [(ci) => (ci.e2e.script[1] += ' || true'), 'e2e does not run the pinned check'],
   'e2e runs beside promote-image': [(ci) => (ci.e2e.stage = 'package'), 'e2e is not in a stage before promote-image'],
-  'promote-image waits only on the build': [(ci) => (ci['promote-image'].needs = ['build-othala']), 'promote-image has a needs list, so it no longer waits on every earlier stage'],
-  'publish-version waits only on the build': [(ci) => ci['publish-version'].needs.pop(), 'publish-version does not wait on promote-image'],
-  'publish-version always runs': [(ci) => (ci['publish-version'].rules[0].when = 'always'), 'publish-version runs whatever failed before it'],
+  'promote-image waits only on the build': [(ci) => (ci['promote-image'].needs = ['build-othala']), 'promote-image is not the pinned job'],
+  'promote-image runs whatever failed': [(ci) => (ci['promote-image'].rules[0].when = 'always'), 'promote-image is not the pinned job'],
+  'promote-image runs beside the checks': [(ci) => (ci['promote-image'].stage = 'e2e'), 'promote-image is not the pinned job'],
+  'publish-version waits only on the build': [(ci) => ci['publish-version'].needs.pop(), 'publish-version is not the pinned job'],
+  'publish-version always runs': [(ci) => (ci['publish-version'].rules[0].when = 'always'), 'publish-version is not the pinned job'],
+  'a published version is only reported': [(ci) => (ci['version-unpublished'].script[0] += ' || true'), 'version-unpublished is not the pinned job'],
+  'a published version may be ignored': [(ci) => (ci['version-unpublished'].rules[0].allow_failure = true), 'version-unpublished is not the pinned job'],
+  'the build does not wait for the version check': [(ci) => delete ci['build-e2e-tester'].needs, 'build-e2e-tester does not wait on version-unpublished'],
+  'a script copies the image to the version': [(ci) => (ci['check-boot'].script.push('copy "$CI_COMMIT_TAG"')), 'check-boot is handed the version'],
+  'another image build': [(ci) => ci.include.push({ component: 'x/container-image@1', inputs: { job_name: 'build-more' } }), 'an image build this test does not know'],
   'the release does not wait': [(ci) => ci['create-release'].needs.pop(), 'create-release does not wait on the version tag'],
-  'a published version is built again': [(ci) => (ci['version-unpublished'].allow_failure = true), 'a published version does not stop the pipeline'],
 };
 for (const [name, [breakIt, problem]] of Object.entries(broken)) {
   test(`caught: ${name}`, () => {
@@ -151,4 +191,44 @@ test('check passes only on a 404 for every image', async () => {
   await assert.rejects(check(reg(), job()), { message: `${ROOT}:v1.2.3 already exists as ${digest('old')}; a version is published once` });
   status = 503;
   await assert.rejects(check(reg(), job()), { message: `the registry answered 503 for ${TESTER}:v1.2.3` });
+});
+
+// the command as the jobs run it; only the registry's address is redirected to the fake one
+const script = fileURLToPath(new URL('../../scripts/version-tag.mjs', import.meta.url));
+const run = async (mode, env = {}) => {
+  const redirect = `data:text/javascript,const f=fetch;globalThis.fetch=(u,o)=>f(String(u).replace('https://registry.test','${origin}'),o)`;
+  const child = spawn(process.execPath, ['--import', redirect, script, mode], {
+    env: {
+      CI_COMMIT_TAG: 'v1.2.3', CI_REGISTRY: 'registry.test', CI_REGISTRY_IMAGE: `registry.test/${ROOT}`, CI_REGISTRY_USER: 'bot', CI_REGISTRY_PASSWORD: 'pw',
+      CANDIDATE: 'candidate-7', CONTAINER_IMAGE_DIGEST: digest('{"app": 1}\n'), ...env,
+    },
+  });
+  let out = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (out += chunk));
+  const code = await new Promise((done) => child.on('close', done));
+  assert.ok(!out.includes('pw'), 'the output holds the password');
+  return { code, out };
+};
+
+test('the command publishes both images, then refuses the version as taken', async () => {
+  assert.equal((await run('check')).code, 0);
+  assert.equal((await run('publish')).code, 0);
+  assert.deepEqual(writes.map(([ref]) => ref), [`${TESTER}:v1.2.3`, `${ROOT}:v1.2.3`]);
+  const again = await run('check');
+  assert.equal(again.code, 1);
+  assert.match(again.out, /e2e-tester:v1\.2\.3 already exists/);
+});
+test('the command fails and writes nothing on another digest, on none, and on an outside VERSION', async () => {
+  const other = await run('publish', { CONTAINER_IMAGE_DIGEST: digest('other') });
+  assert.equal(other.code, 1);
+  assert.match(other.out, /but the build reported/);
+  const none = await run('publish', { CONTAINER_IMAGE_DIGEST: '' });
+  assert.equal(none.code, 1);
+  assert.match(none.out, /CONTAINER_IMAGE_DIGEST is not set/);
+  for (const name of ['VERSION', 'AUTH_VERSION']) {
+    const set = await run('check', { [name]: 'latest' });
+    assert.equal(set.code, 1);
+    assert.match(set.out, new RegExp(`${name} is set from outside`));
+  }
+  assert.deepEqual(writes, []);
 });

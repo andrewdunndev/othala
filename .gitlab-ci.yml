@@ -134,10 +134,18 @@ include:
 # (and e2e-upgrade, which extends it) share the group `heavy`.
 build-othala:
   resource_group: heavy
+  # on a tag, nothing is built or signed before the version is known to be free; other pipelines have no such job
+  needs:
+    - job: version-unpublished
+      optional: true
   rules: !reference [.heavy-image-rules]
 
 build-e2e-tester:
   resource_group: heavy
+  # on a tag, nothing is built or signed before the version is known to be free; other pipelines have no such job
+  needs:
+    - job: version-unpublished
+      optional: true
   rules: !reference [.heavy-image-rules]
 
 # Only a protected tag signs: promote-image signs the release image and moves :latest after e2e, and
@@ -153,7 +161,8 @@ promote-image:
 # No version tag is in the registry before e2e, e2e-upgrade and scan-image pass (scripts/version-tag.mjs, pinned by
 # portal/scripts/version-tag.test.mjs). A tag pipeline builds and tests `candidate-<pipeline id>`; publish-version
 # puts the same digest under the version once promote-image, which waits on every earlier stage, has signed it.
-# version-unpublished stops a second pipeline on a published tag before it can sign another image.
+# version-unpublished stops a second pipeline on a published tag, and one whose VERSION or AUTH_VERSION was set from
+# outside (it would outrank the candidate name), before either image is built.
 version-unpublished:
   stage: verify
   image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.1.0@sha256:1328d43dc391d175c8bdd3608cd800cf6b0cb7a3c71e0b8517083b84c133d03d
