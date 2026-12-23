@@ -8,6 +8,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Changed
+
+- portal and site resolve `css-select` to `^7.0.0` through an npm override, which moves `domutils` from 3.2.2 to 4.1.2, past six advisories (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-5pwf-qwq7-cwxj, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w). Only the build tooling uses it (astro, through svgo); the image never held its code, only its name in the package list. Drop the override with the `css-what` one, once svgo declares `css-select` `^7`.
+
 ## [0.26.0] - 2026-12-22
 
 ### Upgrade notes
