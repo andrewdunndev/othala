@@ -1,0 +1,1 @@
+../../../.agents/skills/synthesist/SKILL.md
