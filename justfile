@@ -15,11 +15,11 @@ node-guard:
     have=$(node -p 'process.versions.node.split(".")[0]')
     [ "$want" = "$have" ] || { echo "node $have is running, mise.toml pins $want"; exit 1; }
 
-# record the Node major each pipeline image of a catalog tag ships (needs network and podman; ci-pins.test.mjs grades the pins against portal/scripts/ci-image-node.json)
+# record the Node major each Node image of a catalog tag ships (`ci` has no Node since 5.5.0; needs network and podman; ci-pins.test.mjs grades the pins against portal/scripts/ci-image-node.json)
 pipeline-node tag:
     #!/usr/bin/env bash
     set -euo pipefail
-    for i in ci ci-node ci-runtime-node; do
+    for i in ci-node ci-runtime-node; do
       printf '%s: ' "$i"
       podman run --rm --entrypoint node "registry.gitlab.com/dunn.dev/pipeline/$i:{{tag}}" -p 'process.versions.node.split(".")[0]'
     done
@@ -120,8 +120,8 @@ purity:
     bash scripts/check-ci-parity.sh
     bash scripts/check-shell.sh
 
-# the portal image's floor, a heavy local recipe (it builds with podman; CI's fast tier does not run it, and it is not in preflight): the app layers add no npm, npx, corepack or package manager (dnf, yum, rpm, microdnf) beyond what the ci-runtime-node base already ships, node is at mise.toml's major and at least the version pinned in the build stage, and the image is within a size cap. With no image argument it builds portal/Containerfile (podman, rootless; wrap in `systemd-run --user --scope -p MemoryMax=48G`), checks it and removes it by id; with one it checks that image and leaves it. Exits non-zero on any breach. The base itself ships npm, npx, dnf, yum, rpm and microdnf (listed as inherited on every run), so "no package manager" is asserted on what the app layers add, not on the whole image; removing them is a ci-runtime-node change. Cap: the image measures 352 MB on this tree (the ci-runtime-node 4.23.0 base 322 MB, the app layers 30 MB), so the default 390 MB is that plus about 10%, rounded up to a 5 MB step. Re-measure when the base is bumped.
-image-floor image="" max_mb="390":
+# the portal image's floor, a heavy local recipe (it builds with podman; CI's fast tier does not run it, and it is not in preflight): the app layers add no npm, npx, corepack or package manager (dnf, yum, rpm, microdnf) beyond what the ci-runtime-node base already ships, node is at mise.toml's major and at least the version pinned in the build stage, and the image is within a size cap. With no image argument it builds portal/Containerfile (podman, rootless; wrap in `systemd-run --user --scope -p MemoryMax=48G`), checks it and removes it by id; with one it checks that image and leaves it. Exits non-zero on any breach. Since ci-runtime-node 6.0.0 the base ships no npm and no package manager; the `dnf` and `rpm` listed as inherited on every run are directories, among them the rpm database that scanners read. Cap: the image measures 263 MB on this tree (the ci-runtime-node 6.1.0 base 233 MB, the app layers 30 MB), so the default 290 MB is that plus about 10%, rounded up to a 5 MB step. Re-measure when the base is bumped.
+image-floor image="" max_mb="290":
     #!/usr/bin/env bash
     set -euo pipefail
     want=$(sed -n 's/^node = "\([0-9]*\).*/\1/p' mise.toml)

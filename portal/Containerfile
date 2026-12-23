@@ -38,7 +38,7 @@ RUN mkdir -p /out/othala/kratos /out/othala/hydra /out/othala/caddy \
 # Literal pin, not an ARG: the container-publishing standard reads the
 # ci-runtime-* reference off this line. It moves with the pipeline component
 # pins in .gitlab-ci.yml, since old catalog tags are garbage-collected.
-FROM registry.gitlab.com/dunn.dev/pipeline/ci-runtime-node:5.1.1@sha256:eb50e54709a4d5381bb30ec4d587a68145b4b02b988ebacc5c85eca13c8f50d0
+FROM registry.gitlab.com/dunn.dev/pipeline/ci-runtime-node:6.1.0@sha256:b6f8e9c5a46b575781f0abe572423b618a5b94865d0a91ccad9461bd26f07d21
 
 WORKDIR /app
 
