@@ -12,6 +12,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 - portal and site resolve `css-select` to `^7.0.0` through an npm override, which moves `domutils` from 3.2.2 to 4.1.2, past six advisories (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-5pwf-qwq7-cwxj, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w). Only the build tooling uses it (astro, through svgo); the image never held its code, only its name in the package list. Drop the override with the `css-what` one, once svgo declares `css-select` `^7`.
 - The pipeline catalog moves from 5.1.1 to 6.1.0, and with it the portal image's runtime base (`ci-runtime-node`) and the check jobs' image (`ci-node`), still on Node 26.15.1. The base no longer ships npm, npx, microdnf or rpm, so the image shrinks from 352 MB (v0.26.0) to 263 MB. `just image-floor` caps it at 290 MB, and `just pipeline-node` no longer asks the catalog's `ci` image, which has no Node since 5.5.0.
+- A release's version tag appears in the registry only after e2e, the upgrade test and the vulnerability scan have passed on that image and it is signed. A failed release used to leave its version tag on an unsigned image.
 
 ## [0.26.0] - 2026-12-22
 
