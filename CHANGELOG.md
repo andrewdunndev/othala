@@ -12,7 +12,7 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ### Upgrade notes
 
-- **Check `OTHALA_CONTACT_RECIPIENT` if its value has quotes or extra text.** The contact form's mail library no longer repairs a malformed address: `"admin@example.org"` with the quotes in the value, or `admin@example.org Home`, was delivered before and now fails, and the form reports an error. `admin@example.org`, `Home <admin@example.org>` and a comma-separated list work as before. Mail that Kratos sends is not affected.
+- **Check `OTHALA_CONTACT_RECIPIENT` if its value has quotes or extra text.** The contact form's mail library no longer repairs a malformed address: `"admin@example.org"` with the quotes in the value, or `admin@example.org Home`, was delivered before and now fails, and the form reports an error. `admin@example.org`, `Home <admin@example.org>` and a comma-separated list work as before. SMTP settings need no change, and mail that Kratos sends is not affected.
 
 ### Changed
 
