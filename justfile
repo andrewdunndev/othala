@@ -185,6 +185,14 @@ image-scan image:
     [ -z "$critical" ] || fail "fixable criticals:"$'\n'"$critical"
     echo "image-scan: PASS no fixable critical (saw $rpms Fedora packages, node and the inlined npm packages)"
 
+# tag pipelines only: fail when this version is already in the registry
+version-unpublished:
+    node scripts/version-tag.mjs check
+
+# tag pipelines only: put the image the pipeline built, tested, scanned and signed under its version tag
+publish-version:
+    node scripts/version-tag.mjs publish
+
 # the full stack from this working tree: build both images locally, then run the e2e harness
 e2e:
     #!/usr/bin/env bash

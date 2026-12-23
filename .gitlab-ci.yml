@@ -1,7 +1,7 @@
 # dunn.dev/othala -- container build + release pipeline.
 # build-othala publishes at the registry root.
-# Tags run build, e2e and the image scan, promote (sign and move :latest), sbom,
-# release; promote waits on e2e and the scan, sbom on e2e, release on promote. Pipelines exist for MRs, main, tags and web/api
+# Tags run build (as a candidate), e2e and the image scan, promote (sign and move :latest), the version tag, sbom,
+# release; promote waits on e2e and the scan, the version tag on promote, sbom and release on the version tag. Pipelines exist for MRs, main, tags and web/api
 # runs; a push to a feature branch with no open MR gets no pipeline.
 # CI is the fast tier: the slow tier (build-othala and build-e2e-tester images
 # for e2e, e2e, e2e-upgrade) runs on schedule, on a web or api run with RUN_E2E=1, and
@@ -121,7 +121,8 @@ include:
 .heavy-image-rules:
   - if: '$CI_COMMIT_TAG'
     variables:
-      VERSION: $CI_COMMIT_TAG
+      # not the version: that tag is given by publish-version, once the checks have passed
+      VERSION: "candidate-$CI_PIPELINE_ID"
   - if: '$CI_PIPELINE_SOURCE == "schedule"'
     variables:
       VERSION: $CI_COMMIT_SHORT_SHA
@@ -135,10 +136,18 @@ include:
 # (and e2e-upgrade, which extends it) share the group `heavy`.
 build-othala:
   resource_group: heavy
+  # on a tag, nothing is built or signed before the version is known to be free; other pipelines have no such job
+  needs:
+    - job: version-unpublished
+      optional: true
   rules: !reference [.heavy-image-rules]
 
 build-e2e-tester:
   resource_group: heavy
+  # on a tag, nothing is built or signed before the version is known to be free; other pipelines have no such job
+  needs:
+    - job: version-unpublished
+      optional: true
   rules: !reference [.heavy-image-rules]
 
 # Only a protected tag signs: promote-image signs the release image and moves :latest after e2e, and
@@ -150,6 +159,35 @@ build-e2e-tester-sign:
 promote-image:
   rules:
     - if: '$CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"'
+
+# No version tag is in the registry before e2e, e2e-upgrade and scan-image pass (scripts/version-tag.mjs, pinned by
+# portal/scripts/version-tag.test.mjs). A tag pipeline builds and tests `candidate-<pipeline id>`; publish-version
+# puts the same digest under the version once promote-image, which waits on every earlier stage, has signed it.
+# version-unpublished stops a second pipeline on a published tag, and one whose VERSION or AUTH_VERSION was set from
+# outside (it would outrank the candidate name), before either image is built.
+version-unpublished:
+  stage: verify
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.1.0@sha256:1328d43dc391d175c8bdd3608cd800cf6b0cb7a3c71e0b8517083b84c133d03d
+  rules:
+    - if: '$CI_COMMIT_TAG'
+  script:
+    - just version-unpublished
+
+publish-version:
+  stage: package
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.1.0@sha256:1328d43dc391d175c8bdd3608cd800cf6b0cb7a3c71e0b8517083b84c133d03d
+  interruptible: false
+  needs:
+    # its dotenv report carries the digest scan-image read and promote-image signed
+    - job: build-othala
+      artifacts: true
+    - promote-image
+  variables:
+    CANDIDATE: "candidate-$CI_PIPELINE_ID"
+  rules:
+    - if: '$CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"'
+  script:
+    - just publish-version
 
 # node-build never runs on tags (component rule); that stays.
 verify-othala:
@@ -166,7 +204,7 @@ e2e-upgrade:
   rules:
     - if: '$CI_COMMIT_TAG'
       variables:
-        AUTH_VERSION: "$CI_COMMIT_TAG"
+        AUTH_VERSION: "candidate-$CI_PIPELINE_ID"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$RUN_E2E != "1"'
       when: never
@@ -174,12 +212,12 @@ e2e-upgrade:
   script:
     - just e2e-upgrade
 
-# promote, sbom and release wait on e2e. The components' own needs stop at the image
+# sbom and release wait on e2e and the version tag. The components' own needs stop at the image
 # build, so the jobs are extended here (needs arrays replace, not merge).
 # The image's pruned node_modules no longer names the packages dist/ inlines (astro.config.mjs noExternal); the image carries
 # their SBOM as othala-bundled.cdx.json (portal/Containerfile), which syft reads only with the sbom-cataloger selected.
 sbom-othala:
-  needs: [build-othala, e2e]
+  needs: [build-othala, e2e, publish-version]
   variables:
     SYFT_SELECT_CATALOGERS: "+sbom-cataloger"
 
@@ -190,6 +228,7 @@ create-release:
     - e2e
     - e2e-upgrade
     - promote-image
+    - publish-version
 
 upload-release-assets:
   needs:
@@ -201,6 +240,7 @@ upload-release-assets:
     - e2e
     - e2e-upgrade
     - promote-image
+    - publish-version
 
 # check-purity: OSS purity and deprecated-name gate, plus a bash -n over tracked
 # shell scripts (`just purity`). The jobs run the justfile's recipes, so the
@@ -262,7 +302,7 @@ scan-image:
 
 # e2e: QEMU-runner harness, the release gate (e2e/README.md). validate.sh
 # generates secrets, brings up the compose stack, waits for health, runs smoke.sh.
-# AUTH_REGISTRY is the registry root; AUTH_VERSION is the tag or short sha, so
+# AUTH_REGISTRY is the registry root; AUTH_VERSION is the candidate tag or short sha, so
 # the just-built image is validated, not :latest.
 e2e:
   stage: e2e
@@ -300,7 +340,7 @@ e2e:
     # Same gate as the image builds it needs; source-keyed, not branch names.
     - if: '$CI_COMMIT_TAG'
       variables:
-        AUTH_VERSION: "$CI_COMMIT_TAG"
+        AUTH_VERSION: "candidate-$CI_PIPELINE_ID"
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
     - if: '$RUN_E2E != "1"'
       when: never
