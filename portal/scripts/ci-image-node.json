@@ -2,5 +2,6 @@
   "4.20.0": { "ci": 24, "ci-runtime-node": 26 },
   "4.21.0": { "ci": 26, "ci-runtime-node": 26 },
   "4.23.0": { "ci": 24, "ci-node": 26, "ci-runtime-node": 26 },
-  "5.1.1": { "ci": 24, "ci-node": 26, "ci-runtime-node": 26 }
+  "5.1.1": { "ci": 24, "ci-node": 26, "ci-runtime-node": 26 },
+  "6.1.0": { "ci-node": 26, "ci-runtime-node": 26 }
 }
