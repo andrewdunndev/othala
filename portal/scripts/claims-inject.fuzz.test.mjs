@@ -66,8 +66,8 @@ const claimEmit = fc.dictionary(safeClaimKey, claimValue, { minKeys: 1, maxKeys:
 
 const roleArb = (name) => claimEmit.map(ce => ({ name, description: `role ${name}`, claimEmit: ce }));
 
-test('P1+P2: claimEmit only injected when subject holds a mapped group', () => {
-  fc.assert(
+test('P1+P2: claimEmit only injected when subject holds a mapped group', async () => {
+  await fc.assert(
     fc.property(
       identifier, identifier,
       identifier, identifier,
@@ -103,8 +103,8 @@ test('P1+P2: claimEmit only injected when subject holds a mapped group', () => {
   );
 });
 
-test('P3: override naming an undeclared role falls through to group walk, not phantom injection', () => {
-  fc.assert(
+test('P3: override naming an undeclared role falls through to group walk, not phantom injection', async () => {
+  await fc.assert(
     fc.property(
       identifier,       // declared role name
       identifier,       // undeclared role name (the attacker's override target)
@@ -155,8 +155,8 @@ test('P3b: valid override (declared role name) is honored over group walk', () =
   assert.equal(result?.claimEmit.access, 'admin');
 });
 
-test('P4: subject with no mapped groups gets no role claimEmit keys', () => {
-  fc.assert(
+test('P4: subject with no mapped groups gets no role claimEmit keys', async () => {
+  await fc.assert(
     fc.property(
       fc.array(identifier, { minLength: 1, maxLength: 4 }),  // mapped group names
       identifier,                                             // role name
@@ -200,8 +200,8 @@ test('P5b: nested __proto__ in deepMergeClaims does NOT pollute Object.prototype
     'deepMergeClaims must not pollute Object.prototype via nested __proto__ key in recursive path.');
 });
 
-test('P5c: deepMergeClaims — src values only merge into dst, never expand to Object.prototype', () => {
-  fc.assert(
+test('P5c: deepMergeClaims — src values only merge into dst, never expand to Object.prototype', async () => {
+  await fc.assert(
     fc.property(
       fc.dictionary(safeClaimKey, claimValue),
       fc.dictionary(safeClaimKey, claimValue),
@@ -226,8 +226,8 @@ test('P5c: deepMergeClaims — src values only merge into dst, never expand to O
   );
 });
 
-test('P6: emit_groups_claim:false removes groups claim from output', () => {
-  fc.assert(
+test('P6: emit_groups_claim:false removes groups claim from output', async () => {
+  await fc.assert(
     fc.property(
       fc.array(identifier, { minLength: 1, maxLength: 5 }),
       (subjectGroups) => {
@@ -256,8 +256,8 @@ test('P6b: emit_groups_claim:true (default null) keeps groups claim in output', 
   assert.deepEqual(claims.groups, ['access-myapp']);
 });
 
-test('P7a: override stored with lowercase clientId key resolves the declared role', () => {
-  fc.assert(
+test('P7a: override stored with lowercase clientId key resolves the declared role', async () => {
+  await fc.assert(
     fc.property(
       fc.stringMatching(/^[A-Z][a-zA-Z0-9]{2,10}$/),
       identifier,
@@ -296,8 +296,8 @@ test('P7b: override stored with mixed-case key is silently ignored (fails safe)'
   assert.equal(result?.roleName, 'admin', 'group walk should still resolve admin via eng group');
 });
 
-test('P8: groupRoleMap value naming an undeclared role injects nothing', () => {
-  fc.assert(
+test('P8: groupRoleMap value naming an undeclared role injects nothing', async () => {
+  await fc.assert(
     fc.property(
       identifier,  // declared role name
       identifier,  // undeclared role name (attacker plants this in groupRoleMap)
@@ -326,8 +326,8 @@ test('P8: groupRoleMap value naming an undeclared role injects nothing', () => {
   );
 });
 
-test('P9: first-match-wins — earlier group in stored order wins over later group', () => {
-  fc.assert(
+test('P9: first-match-wins — earlier group in stored order wins over later group', async () => {
+  await fc.assert(
     fc.property(
       identifier, identifier, // two role names
       identifier, identifier, // two group names (both in subject's groups)
