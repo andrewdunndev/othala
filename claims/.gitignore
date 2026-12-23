@@ -1,0 +1,3 @@
+# Synthesist's local index, rebuilt from the tracked claim logs. This file also
+# keeps the otherwise empty directory in git; the purity gate rejects empty files.
+/_view.gamma*
