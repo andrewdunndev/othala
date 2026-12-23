@@ -1,0 +1,4 @@
+# Synthesist's local index and query telemetry; the claim logs are tracked. This file also
+# keeps the otherwise empty directory in git; the purity gate rejects empty files.
+/_view.gamma*
+/_telemetry/
