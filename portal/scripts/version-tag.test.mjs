@@ -70,7 +70,9 @@ function problems(ci) {
     bad(/CI_COMMIT_(TAG|REF_NAME|REF_SLUG)/.test(rest), `${name} is handed the version`);
   }
 
-  const promoteStage = ci.stages.indexOf(ci.include.find((i) => i.component?.includes('/container-promote@')).inputs.stage);
+  const promote = ci.include.find((i) => i.component?.includes('/container-promote@')).inputs;
+  bad(promote.container_image_job !== 'build-othala', 'promote-image signs another build');
+  const promoteStage = ci.stages.indexOf(promote.stage);
   for (const [name, script] of Object.entries(GATES)) {
     const job = ci[name];
     const rule = onTag(name);
@@ -102,6 +104,7 @@ const broken = {
   'e2e has no tag rule': [(ci) => ci.e2e.rules.shift(), 'e2e can be skipped or ignored on a tag'],
   'e2e ignores its result': [(ci) => (ci.e2e.script[1] += ' || true'), 'e2e does not run the pinned check'],
   'e2e runs beside promote-image': [(ci) => (ci.e2e.stage = 'package'), 'e2e is not in a stage before promote-image'],
+  'promote-image signs another digest': [(ci) => (ci.include.find((i) => i.component?.includes('/container-promote@')).inputs.container_image_job = 'build-e2e-tester'), 'promote-image signs another build'],
   'promote-image waits only on the build': [(ci) => (ci['promote-image'].needs = ['build-othala']), 'promote-image is not the pinned job'],
   'promote-image runs whatever failed': [(ci) => (ci['promote-image'].rules[0].when = 'always'), 'promote-image is not the pinned job'],
   'promote-image runs beside the checks': [(ci) => (ci['promote-image'].stage = 'e2e'), 'promote-image is not the pinned job'],
