@@ -21,3 +21,8 @@ portal/*.log
 
 # e2e runtime artefacts — never needed in the portal image.
 e2e/
+
+# Planning and agent files. patch_tag_ignore in .gitlab-ci.yml needs these plain lines.
+claims/
+.agents/
+.claude/
