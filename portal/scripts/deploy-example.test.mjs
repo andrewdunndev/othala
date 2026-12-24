@@ -46,7 +46,7 @@ test('the e2e overlay re-pins no image the example pins', () => {
 
 // A release commit bumps portal/package.json, renames the changelog's [Unreleased] heading to the version and
 // moves the example's image tag, all together. Between releases all three still name the last release, with
-// an [Unreleased] heading above it. So the rule holds on every commit: the example tag is the declared version.
+// an [Unreleased] heading above it, unless an automatic patch tag has moved the example ahead (see below).
 const releaseHeading = /^## \[(\d+\.\d+\.\d+)\]/m;
 const declaredVersion = (pkgText, changelogText) => {
   const pkg = JSON.parse(pkgText).version;
@@ -54,8 +54,15 @@ const declaredVersion = (pkgText, changelogText) => {
   assert.equal(pkg, heading, 'package.json version is the newest changelog release heading');
   return pkg;
 };
-// A release tag names the tree it was cut from.
-const tagNamesTree = (tag, version) => tag === undefined || tag === '' || tag === `v${version}`;
+// The pipeline tags a dependency-only merge as the next patch (patch_tag_files in .gitlab-ci.yml) without a release
+// commit, and Renovate then moves the example to it. So both may be a later patch than the tree declares, never an
+// older one and never another minor.
+const sameOrLaterPatch = (tag, version) => {
+  const [, minor, patch] = tag.match(/^v(\d+\.\d+)\.(\d+)$/) ?? [];
+  const at = version.lastIndexOf('.');
+  return minor === version.slice(0, at) && Number(patch) >= Number(version.slice(at + 1));
+};
+const tagNamesTree = (tag, version) => tag === undefined || tag === '' || sameOrLaterPatch(tag, version);
 const exampleTag = (image) => image.split('@')[0].split(':').pop();
 
 test('render and portal run one othala image', () => {
@@ -63,12 +70,13 @@ test('render and portal run one othala image', () => {
   assert.equal(render.image, othala.image);
 });
 
-test('the example image tag is the version the tree declares', () => {
+test('the example image tag is the version the tree declares, or a later patch of it', () => {
   const version = declaredVersion(
     readFileSync(join(root, 'portal/package.json'), 'utf8'),
     readFileSync(join(root, 'CHANGELOG.md'), 'utf8'),
   );
-  assert.equal(exampleTag(compose.services.othala.image), `v${version}`);
+  const example = exampleTag(compose.services.othala.image);
+  assert.ok(sameOrLaterPatch(example, version), `the example runs ${example}, the tree declares v${version}`);
   assert.ok(tagNamesTree(process.env.CI_COMMIT_TAG, version), `tag ${process.env.CI_COMMIT_TAG} is not v${version}`);
 });
 
@@ -79,11 +87,18 @@ test('the version rule reads a released tree and an unreleased tree the same way
   assert.equal(declaredVersion(pkg('0.19.0'), released), '0.19.0');
   assert.equal(declaredVersion(pkg('0.18.0'), unreleased), '0.18.0');
   // a release commit that moved package.json and the heading but not the compose pin
-  assert.notEqual(exampleTag('registry.example/othala:v0.18.0@sha256:abc'), `v${declaredVersion(pkg('0.19.0'), released)}`);
-  // a tag pipeline: the tag must be the declared version; no tag means no claim
+  assert.ok(!sameOrLaterPatch(exampleTag('registry.example/othala:v0.18.0@sha256:abc'), declaredVersion(pkg('0.19.0'), released)));
+  // a tag pipeline: the tag must fit the declared version; no tag means no claim
   assert.ok(tagNamesTree('v0.19.0', '0.19.0'));
   assert.ok(tagNamesTree(undefined, '0.19.0'));
   assert.ok(!tagNamesTree('v0.18.0', '0.19.0'));
+  // an automatic patch tag runs ahead of the declared version, within its minor only
+  assert.ok(tagNamesTree('v0.19.2', '0.19.0'));
+  assert.ok(tagNamesTree('v0.19.10', '0.19.9'));
+  assert.ok(!tagNamesTree('v0.19.1', '0.19.2'));
+  assert.ok(!tagNamesTree('v0.20.0', '0.19.0'));
+  assert.ok(!tagNamesTree('v1.19.0', '0.19.0'));
+  assert.ok(!tagNamesTree('v0.19.1-rc.1', '0.19.0'));
   assert.ok(!tagNamesTree('0.19.0', '0.19.0'));
   // package.json bumped ahead of the changelog, or the changelog ahead of package.json
   assert.throws(() => declaredVersion(pkg('0.19.0'), unreleased));
