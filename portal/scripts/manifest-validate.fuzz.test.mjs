@@ -2,7 +2,7 @@
 
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { audienceMatchesRedirect, validateClients, parseManifest } from '../src/lib/manifests.ts';
 
 function makeManifest({ clientId = 'test-client', redirectUris = [], audience = [] } = {}) {
@@ -185,8 +185,8 @@ test('adversarial catalogue: each case meets its shouldPass expectation', () => 
   }
 });
 
-test('property: audienceMatchesRedirect is fail-closed when origins differ', () => {
-  fc.assert(
+test('property: audienceMatchesRedirect is fail-closed when origins differ', async () => {
+  await fc.assert(
     fc.property(
       fc.constantFrom(
         'https://app.example.com',
@@ -235,8 +235,8 @@ test('property: audienceMatchesRedirect is fail-closed when origins differ', () 
   );
 });
 
-test('property: audienceMatchesRedirect accepts when every audience origin is covered', () => {
-  fc.assert(
+test('property: audienceMatchesRedirect accepts when every audience origin is covered', async () => {
+  await fc.assert(
     fc.property(
       fc.array(
         fc.record({
@@ -267,11 +267,11 @@ test('property: audienceMatchesRedirect accepts when every audience origin is co
   );
 });
 
-test('property: substring-embedded trusted host in audience does not pass', () => {
+test('property: substring-embedded trusted host in audience does not pass', async () => {
   const trustedRedirect = 'https://proxywatch.othala.test/callback';
   const trustedOrigin = 'https://proxywatch.othala.test';
 
-  fc.assert(
+  await fc.assert(
     fc.property(
       fc.record({
         prefix: fc.stringMatching(/^[a-z0-9\-]{0,12}$/),
@@ -314,8 +314,8 @@ test('property: substring-embedded trusted host in audience does not pass', () =
   );
 });
 
-test('audienceMatchesRedirect(undefined, ...) is always false', () => {
-  fc.assert(
+test('audienceMatchesRedirect(undefined, ...) is always false', async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.webUrl(), { maxLength: 5 }),
       (auds) => {

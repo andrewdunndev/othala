@@ -2,7 +2,7 @@
 
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { enforceAccessGate, enforceGroupGate, hasGroup } from '../src/lib/gate.ts';
 import { GROUP_RE } from '../src/lib/access-groups.ts';
 import { identity as buildIdentity } from '../src/lib/test-builders.ts';
@@ -49,8 +49,8 @@ const anyName = fc.oneof(canonicalName, nonCanonicalName);
 const storedGroups = fc.option(fc.array(anyName, { maxLength: 5 }), { nil: null });
 const anyState = fc.constantFrom('active', 'inactive', 'pending');
 
-test('law: ALLOWED implies the stored list contains the required name VERBATIM', () => {
-  fc.assert(
+test('law: ALLOWED implies the stored list contains the required name VERBATIM', async () => {
+  await fc.assert(
     fc.property(storedGroups, anyState, anyName, (groups, state, required) => {
       const id = identity(groups, state);
       if (!enforceGroupGate(id, required).allowed) return;
@@ -63,8 +63,8 @@ test('law: ALLOWED implies the stored list contains the required name VERBATIM',
   );
 });
 
-test('law: ALLOWED implies an identity, state==="active", and an all-canonical stored list', () => {
-  fc.assert(
+test('law: ALLOWED implies an identity, state==="active", and an all-canonical stored list', async () => {
+  await fc.assert(
     fc.property(storedGroups, anyState, anyName, (groups, state, required) => {
       const id = identity(groups, state);
       if (!enforceGroupGate(id, required).allowed) return;
@@ -77,8 +77,8 @@ test('law: ALLOWED implies an identity, state==="active", and an all-canonical s
   );
 });
 
-test('law: NO CASE FOLDING — a name differing only in case never matches', () => {
-  fc.assert(
+test('law: NO CASE FOLDING — a name differing only in case never matches', async () => {
+  await fc.assert(
     fc.property(canonicalName, (lower) => {
       const upper = lower.toUpperCase();
       assert.notEqual(lower, upper, 'fixture must actually differ in case');
@@ -91,8 +91,8 @@ test('law: NO CASE FOLDING — a name differing only in case never matches', () 
   );
 });
 
-test('law: ANY non-canonical stored name implies DENY, whatever else is held', () => {
-  fc.assert(
+test('law: ANY non-canonical stored name implies DENY, whatever else is held', async () => {
+  await fc.assert(
     fc.property(
       fc.array(canonicalName, { maxLength: 4 }),
       nonCanonicalName,
@@ -106,8 +106,8 @@ test('law: ANY non-canonical stored name implies DENY, whatever else is held', (
   );
 });
 
-test('law: a non-"active" state implies DENY, however well the groups match', () => {
-  fc.assert(
+test('law: a non-"active" state implies DENY, however well the groups match', async () => {
+  await fc.assert(
     fc.property(canonicalName, fc.constantFrom('inactive', 'pending', ''), (g, state) => {
       assert.equal(enforceGroupGate(identity([g], state), g).allowed, false);
     }),
@@ -115,8 +115,8 @@ test('law: a non-"active" state implies DENY, however well the groups match', ()
   );
 });
 
-test('law: a MISSING state field implies DENY (the field deleted, not defaulted)', () => {
-  fc.assert(
+test('law: a MISSING state field implies DENY (the field deleted, not defaulted)', async () => {
+  await fc.assert(
     fc.property(canonicalName, (g) => {
       const id = identity([g]);
       delete id.state;
@@ -126,8 +126,8 @@ test('law: a MISSING state field implies DENY (the field deleted, not defaulted)
   );
 });
 
-test('law: the gate is not vacuously closed — the three conditions together ALLOW', () => {
-  fc.assert(
+test('law: the gate is not vacuously closed — the three conditions together ALLOW', async () => {
+  await fc.assert(
     fc.property(
       fc.array(canonicalName, { maxLength: 4 }),
       canonicalName,
@@ -140,8 +140,8 @@ test('law: the gate is not vacuously closed — the three conditions together AL
   );
 });
 
-test('law: a null identity implies DENY for every required name', () => {
-  fc.assert(
+test('law: a null identity implies DENY for every required name', async () => {
+  await fc.assert(
     fc.property(anyName, (required) => {
       assert.equal(enforceGroupGate(identity(null), required).allowed, false);
       assert.equal(enforceGroupGate(undefined, required).allowed, false);
@@ -150,8 +150,8 @@ test('law: a null identity implies DENY for every required name', () => {
   );
 });
 
-test('law: enforceAccessGate — ALLOWED without skip implies a verbatim binding match', () => {
-  fc.assert(
+test('law: enforceAccessGate — ALLOWED without skip implies a verbatim binding match', async () => {
+  await fc.assert(
     fc.property(
       storedGroups,
       anyState,
@@ -167,8 +167,8 @@ test('law: enforceAccessGate — ALLOWED without skip implies a verbatim binding
   );
 });
 
-test('law: enforceAccessGate — NO CASE FOLDING against the manifest binding', () => {
-  fc.assert(
+test('law: enforceAccessGate — NO CASE FOLDING against the manifest binding', async () => {
+  await fc.assert(
     fc.property(canonicalName, (lower) => {
       const upper = lower.toUpperCase();
       const m = manifest('photos', { accessGroups: [upper] });
@@ -178,8 +178,8 @@ test('law: enforceAccessGate — NO CASE FOLDING against the manifest binding', 
   );
 });
 
-test('law: enforceAccessGate — ALLOWED implies an all-canonical stored list', () => {
-  fc.assert(
+test('law: enforceAccessGate — ALLOWED implies an all-canonical stored list', async () => {
+  await fc.assert(
     fc.property(
       storedGroups,
       anyState,

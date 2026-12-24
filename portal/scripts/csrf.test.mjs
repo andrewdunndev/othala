@@ -42,8 +42,8 @@ function assertRejects(token, identityId, msgHint) {
 
 beforeEach(() => _resetForTests());
 
-test('prop: fresh token always verifies for the correct identity', () => {
-  fc.assert(
+test('prop: fresh token always verifies for the correct identity', async () => {
+  await fc.assert(
     fc.property(
       fc.uuid(), // random admin identity IDs
       (id) => {
@@ -56,8 +56,8 @@ test('prop: fresh token always verifies for the correct identity', () => {
   );
 });
 
-test('prop: token for id-A never verifies for a different id-B', () => {
-  fc.assert(
+test('prop: token for id-A never verifies for a different id-B', async () => {
+  await fc.assert(
     fc.property(
       fc.uuid(),
       fc.uuid(),
@@ -81,8 +81,8 @@ test('prop: null/empty/whitespace presented tokens always reject', () => {
   }
 });
 
-test('prop: token with wrong dot-segment count is rejected', () => {
-  fc.assert(
+test('prop: token with wrong dot-segment count is rejected', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 0, maxLength: 200 }),
       fc.integer({ min: 0, max: 10 }).filter((n) => n !== 5),
@@ -96,8 +96,8 @@ test('prop: token with wrong dot-segment count is rejected', () => {
   );
 });
 
-test('prop: single-byte bit-flip in sig always rejects', () => {
-  fc.assert(
+test('prop: single-byte bit-flip in sig always rejects', async () => {
+  await fc.assert(
     fc.property(fc.uuid(), (id) => {
       _resetForTests();
       const { ts, identityId, nonce, action, sig } = signParts(id);
@@ -112,8 +112,8 @@ test('prop: single-byte bit-flip in sig always rejects', () => {
   );
 });
 
-test('prop: truncated signature (length mismatch) always rejects', () => {
-  fc.assert(
+test('prop: truncated signature (length mismatch) always rejects', async () => {
+  await fc.assert(
     fc.property(
       fc.uuid(),
       fc.integer({ min: 0, max: 31 }),
@@ -129,8 +129,8 @@ test('prop: truncated signature (length mismatch) always rejects', () => {
   );
 });
 
-test('prop: token with different identityId field (sig still over old body) rejects', () => {
-  fc.assert(
+test('prop: token with different identityId field (sig still over old body) rejects', async () => {
+  await fc.assert(
     fc.property(fc.uuid(), fc.uuid(), (id, otherId) => {
       fc.pre(id !== otherId);
       _resetForTests();
@@ -142,8 +142,8 @@ test('prop: token with different identityId field (sig still over old body) reje
   );
 });
 
-test('prop: replayed token always rejected on second presentation', () => {
-  fc.assert(
+test('prop: replayed token always rejected on second presentation', async () => {
+  await fc.assert(
     fc.property(fc.uuid(), (id) => {
       _resetForTests();
       const tok = signToken(id, ACTION);
@@ -154,9 +154,9 @@ test('prop: replayed token always rejected on second presentation', () => {
   );
 });
 
-test('prop: expired token (ts > 30 min) always rejects even with valid sig', () => {
+test('prop: expired token (ts > 30 min) always rejects even with valid sig', async () => {
   const oldTs = Math.floor(Date.now() / 1000) - 31 * 60;
-  fc.assert(
+  await fc.assert(
     fc.property(fc.uuid(), (id) => {
       _resetForTests();
       const nonce = 'AAAAAAAAAAAAAAAAAAAAAAAA'; // static for test simplicity
@@ -169,9 +169,9 @@ test('prop: expired token (ts > 30 min) always rejects even with valid sig', () 
   );
 });
 
-test('prop: future timestamp (> 60s clock skew) always rejects', () => {
+test('prop: future timestamp (> 60s clock skew) always rejects', async () => {
   const futureTs = Math.floor(Date.now() / 1000) + 120;
-  fc.assert(
+  await fc.assert(
     fc.property(fc.uuid(), (id) => {
       _resetForTests();
       const nonce = 'AAAAAAAAAAAAAAAAAAAAAAAA';
@@ -184,8 +184,8 @@ test('prop: future timestamp (> 60s clock skew) always rejects', () => {
   );
 });
 
-test('prop: mutated nonce field (sig still valid for original nonce) rejects', () => {
-  fc.assert(
+test('prop: mutated nonce field (sig still valid for original nonce) rejects', async () => {
+  await fc.assert(
     fc.property(fc.uuid(), fc.string({ minLength: 1, maxLength: 30 }), (id, fakeNonce) => {
       _resetForTests();
       const { ts, identityId, nonce, action, sig } = signParts(id);
@@ -197,8 +197,8 @@ test('prop: mutated nonce field (sig still valid for original nonce) rejects', (
   );
 });
 
-test('prop: bearerMatches never matches when expected is empty/null/undefined', () => {
-  fc.assert(
+test('prop: bearerMatches never matches when expected is empty/null/undefined', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 0, maxLength: 200 }),
       (presented) => {
@@ -211,8 +211,8 @@ test('prop: bearerMatches never matches when expected is empty/null/undefined', 
   );
 });
 
-test('prop: bearerMatches never matches prefix of expected secret', () => {
-  fc.assert(
+test('prop: bearerMatches never matches prefix of expected secret', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 2, maxLength: 64 }),
       (secret) => {
@@ -226,8 +226,8 @@ test('prop: bearerMatches never matches prefix of expected secret', () => {
   );
 });
 
-test('prop: bearerMatches matches only exact equal strings', () => {
-  fc.assert(
+test('prop: bearerMatches matches only exact equal strings', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 1, maxLength: 128 }),
       (secret) => {
@@ -238,8 +238,8 @@ test('prop: bearerMatches matches only exact equal strings', () => {
   );
 });
 
-test('prop: bearerMatches rejects empty presented token', () => {
-  fc.assert(
+test('prop: bearerMatches rejects empty presented token', async () => {
+  await fc.assert(
     fc.property(fc.string({ minLength: 1, maxLength: 128 }), (secret) => {
       assert.strictEqual(bearerMatches('', secret), false, 'empty presented');
       assert.strictEqual(bearerMatches(null, secret), false, 'null presented');
@@ -249,8 +249,8 @@ test('prop: bearerMatches rejects empty presented token', () => {
   );
 });
 
-test('prop: parseBearer returns token value from well-formed Authorization header', () => {
-  fc.assert(
+test('prop: parseBearer returns token value from well-formed Authorization header', async () => {
+  await fc.assert(
     fc.property(
       fc.string({ minLength: 1, maxLength: 128 }).filter((s) => !/\s/.test(s)),
       (tok) => {
