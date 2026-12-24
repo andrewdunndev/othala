@@ -8,6 +8,10 @@ The git tag is the authoritative version; `portal/package.json` mirrors it.
 
 ## [Unreleased]
 
+### Changed
+
+- The pipeline catalog moves from 6.1.0 to 6.2.0, and with it the portal image's runtime base (`ci-runtime-node`) and the check jobs' image (`ci-node`), still on Node 26.
+
 ## [0.26.1] - 2026-12-23
 
 ### Upgrade notes
