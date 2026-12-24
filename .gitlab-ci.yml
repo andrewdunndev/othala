@@ -37,19 +37,19 @@ stages:
   - automerge-gate
 
 include:
-  - component: gitlab.com/dunn.dev/pipeline/reference-check@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/reference-check@6.3.0
     inputs:
       reference_ref: v0.11.0
 
   # pin-audit fails the pipeline on an image pin Renovate cannot track.
-  - component: gitlab.com/dunn.dev/pipeline/osv-verdict@6.2.0
-  - component: gitlab.com/dunn.dev/pipeline/pin-audit@6.2.0
-  - component: gitlab.com/dunn.dev/pipeline/automerge-gate@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/osv-verdict@6.3.0
+  - component: gitlab.com/dunn.dev/pipeline/pin-audit@6.3.0
+  - component: gitlab.com/dunn.dev/pipeline/automerge-gate@6.3.0
     inputs:
       stage: automerge-gate
       required-checks: "osv"
 
-  - component: gitlab.com/dunn.dev/pipeline/node-build@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/node-build@6.3.0
     inputs:
       stage: verify
       job_name: verify-othala
@@ -58,7 +58,7 @@ include:
 
   # e2e-tester: prebaked Playwright image. The e2e inner VM cannot reach npm, so
   # deps are baked at build time. Test-only: no SBOM or release.
-  - component: gitlab.com/dunn.dev/pipeline/container-image@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/container-image@6.3.0
     inputs:
       job_name: build-e2e-tester
       image_tag: e2e-tester
@@ -67,7 +67,7 @@ include:
       tag_pipeline: true
 
   # othala: context stays at the repo root because changing it needs a CI dance.
-  - component: gitlab.com/dunn.dev/pipeline/container-image@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/container-image@6.3.0
     inputs:
       job_name: build-othala
       publish_at_root: true
@@ -77,15 +77,17 @@ include:
       promote_later: true
       # A merge that only moves these tags the next patch release (CI.md, "A dependency-only merge").
       patch_tag_files: "portal/Containerfile portal/package.json portal/package-lock.json"
+      # Planning and agent files do not stop that tag. Each needs its plain line in .containerignore.
+      patch_tag_ignore: "claims .agents .claude"
 
   # Signs the release image and moves :latest once e2e passes; the package
   # stage sits after e2e and before the release jobs.
-  - component: gitlab.com/dunn.dev/pipeline/container-promote@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/container-promote@6.3.0
     inputs:
       container_image_job: build-othala
       stage: package
 
-  - component: gitlab.com/dunn.dev/pipeline/container-sbom@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/container-sbom@6.3.0
     inputs:
       job_name: sbom-othala
       container_image: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_TAG}"
@@ -95,18 +97,18 @@ include:
 
   # release-create expects binary_job; it points at the image build and the
   # dist/ slot stays empty.
-  - component: gitlab.com/dunn.dev/pipeline/release-create@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/release-create@6.3.0
     inputs:
       package_name: auth
       release_title: "auth $CI_COMMIT_TAG"
       binary_job: build-othala
       sbom_job: sbom-othala
-  - component: gitlab.com/dunn.dev/pipeline/github-release@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/github-release@6.3.0
     inputs:
       github_repo: andrewdunndev/othala
 
   # Docs site as a Cloudflare Worker (not GitLab Pages: dotted domains break LE).
-  - component: gitlab.com/dunn.dev/pipeline/cloudflare-worker@6.2.0
+  - component: gitlab.com/dunn.dev/pipeline/cloudflare-worker@6.3.0
     inputs:
       wrangler_config: site/wrangler.toml
       build_command: npx astro build
@@ -167,7 +169,7 @@ promote-image:
 # outside (it would outrank the candidate name), before either image is built.
 version-unpublished:
   stage: verify
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.2.0@sha256:d0a73d6613df0a47a21d8fffcdfba59cf7f89823f58282d1531b9fa91ccdd83e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.3.0@sha256:b0d2d346fb863cbcea2b6bafdd877810ca0ab07deb62b120faf5337bab7c01c3
   rules:
     - if: '$CI_COMMIT_TAG'
   script:
@@ -175,7 +177,7 @@ version-unpublished:
 
 publish-version:
   stage: package
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.2.0@sha256:d0a73d6613df0a47a21d8fffcdfba59cf7f89823f58282d1531b9fa91ccdd83e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.3.0@sha256:b0d2d346fb863cbcea2b6bafdd877810ca0ab07deb62b120faf5337bab7c01c3
   interruptible: false
   needs:
     # its dotenv report carries the digest scan-image read and promote-image signed
@@ -248,7 +250,7 @@ upload-release-assets:
 # justfile fails if its node major differs from mise.toml's.
 check-purity:
   stage: verify
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.2.0@sha256:d0a73d6613df0a47a21d8fffcdfba59cf7f89823f58282d1531b9fa91ccdd83e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.3.0@sha256:b0d2d346fb863cbcea2b6bafdd877810ca0ab07deb62b120faf5337bab7c01c3
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push"'
@@ -268,7 +270,7 @@ check-purity:
 # plain-YAML set.
 check-portal:
   stage: verify
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.2.0@sha256:d0a73d6613df0a47a21d8fffcdfba59cf7f89823f58282d1531b9fa91ccdd83e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.3.0@sha256:b0d2d346fb863cbcea2b6bafdd877810ca0ab07deb62b120faf5337bab7c01c3
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
@@ -283,7 +285,7 @@ check-portal:
 # check-boot: a runtime package missing from the pruned tree passes the build and the tests, and fails only when run.
 check-boot:
   stage: verify
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.2.0@sha256:d0a73d6613df0a47a21d8fffcdfba59cf7f89823f58282d1531b9fa91ccdd83e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.3.0@sha256:b0d2d346fb863cbcea2b6bafdd877810ca0ab07deb62b120faf5337bab7c01c3
   rules: !reference [check-portal, rules]
   script:
     - just boot
@@ -293,7 +295,7 @@ check-boot:
 # so the nightly schedule finds a new critical before a tag does. portal/scripts/ci-image-scan.test.mjs pins the wiring.
 scan-image:
   stage: e2e
-  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.2.0@sha256:d0a73d6613df0a47a21d8fffcdfba59cf7f89823f58282d1531b9fa91ccdd83e
+  image: registry.gitlab.com/dunn.dev/pipeline/ci-node:6.3.0@sha256:b0d2d346fb863cbcea2b6bafdd877810ca0ab07deb62b120faf5337bab7c01c3
   # its dotenv report carries the pushed digest
   needs: [build-othala]
   rules: !reference [.heavy-image-rules]

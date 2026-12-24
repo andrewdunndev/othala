@@ -35,3 +35,11 @@ test('the automatic patch tag watches the dependency files the image is built fr
     .match(/^COPY (.*) portal\/$/m)[1].split(' ').filter((f) => /package(-lock)?\.json$/.test(f));
   assert.deepEqual(patch_tag_files.split(' '), [containerfile, ...copied]);
 });
+
+// The patch-tag job refuses an ignored directory that the build could still copy, but it runs only on main.
+test('.containerignore keeps every directory the patch tag ignores out of the image', () => {
+  const dirs = ci.include.find((i) => i.inputs?.patch_tag_files).inputs.patch_tag_ignore.split(' ');
+  const lines = readFileSync(fileURLToPath(new URL('../../.containerignore', import.meta.url)), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.deepEqual(dirs.filter((d) => !lines.includes(`${d}/`)), []);
+  assert.deepEqual(lines.filter((l) => l.includes('!')), []);
+});
