@@ -35,7 +35,7 @@
     "@ory/client-fetch": "1.22.66",
     "@types/node": "26.6.12",
     "@types/nodemailer": "8.0.2",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "astro": "7.5.3",
     "esbuild": "0.28.2",
     "fast-check": "5.0.1",
